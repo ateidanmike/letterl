@@ -9,6 +9,13 @@ import { useAuth } from "@/lib/auth-context";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { onboardingSkipped } from "@/lib/brand-setup";
+import { KENYA_LETTER_STARTERS, type LetterStarter } from "@/lib/letterhead/kenya-letter-templates";
+
+function todayIso() {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
@@ -73,14 +80,25 @@ function Dashboard() {
       );
   }, [folder, rows, search]);
 
-  const create = async () => {
+  const create = async (starter?: LetterStarter) => {
+    const fields = starter
+      ? {
+          title: starter.title,
+          folder: starter.folder,
+          recipient: starter.recipient,
+          subject: starter.subject,
+          body: starter.body,
+          signature_title: starter.signature_title,
+          letter_date: todayIso(),
+        }
+      : { title: "Untitled letterhead" };
     const { data, error } = await supabase
       .from("letterheads")
-      .insert({ user_id: user!.id, title: "Untitled letterhead" })
+      .insert({ user_id: user!.id, ...fields })
       .select("id")
       .single();
     if (error) return toast.error(error.message);
-    toast.success("Letterhead created");
+    toast.success(starter ? "Letter created. Replace the [bracketed] text." : "Letterhead created");
     navigate({ to: "/editor", search: { id: data.id } });
   };
 
@@ -138,9 +156,35 @@ function Dashboard() {
           </div>
           <div className="flex w-full items-center gap-2 sm:w-auto">
             <ThemeToggle />
-            <Button onClick={create} className="flex-1 sm:flex-none">
+            <Button onClick={() => create()} className="flex-1 sm:flex-none">
               <Plus className="mr-2 h-4 w-4" /> New letterhead
             </Button>
+          </div>
+        </div>
+        <div className="mt-4 glass px-4 py-4 sm:px-6">
+          <h2 className="text-sm font-bold">
+            Ready-made letters for Kenyan businesses and schools
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Start from a finished letter and replace the [bracketed] details.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {KENYA_LETTER_STARTERS.map((starter) => (
+              <button
+                key={starter.id}
+                onClick={() => create(starter)}
+                className="flex flex-col items-start gap-1 rounded-xl glass-subtle p-3 text-left transition hover:-translate-y-0.5 hover:glass"
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                  {starter.category}
+                </span>
+                <span className="font-semibold leading-tight">{starter.name}</span>
+                <span className="text-xs text-muted-foreground">{starter.description}</span>
+                <span className="mt-1 inline-flex items-center gap-1 text-xs text-primary">
+                  <Plus className="h-3 w-3" /> Use template
+                </span>
+              </button>
+            ))}
           </div>
         </div>
         <div className="sticky top-[73px] z-20 mt-4 flex flex-col gap-3 bg-background py-2 sm:static sm:flex-row sm:flex-wrap sm:items-center sm:bg-transparent sm:py-0 ">
@@ -170,7 +214,7 @@ function Dashboard() {
               <FileText className="h-12 w-12 -rotate-6" />
               <p className="text-xl font-extrabold">No letterheads yet.</p>
               <p className="landing-hand text-2xl leading-none">a blank page is waiting for you</p>
-              <Button onClick={create}>
+              <Button onClick={() => create()}>
                 <Plus className="h-4 w-4" /> Create your first one
               </Button>
             </CardContent>
@@ -181,7 +225,7 @@ function Dashboard() {
               <FileText className="h-10 w-10 text-muted-foreground" />
               <p className="text-muted-foreground">No letterheads match this search.</p>
               <div className="grid w-full max-w-sm grid-cols-2 gap-2">
-                <Button onClick={create}>
+                <Button onClick={() => create()}>
                   <Plus className="h-4 w-4" /> Create
                 </Button>
                 <Button

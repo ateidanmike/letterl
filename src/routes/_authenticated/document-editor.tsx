@@ -662,7 +662,7 @@ export function BusinessDocumentEditor({ documentId }: { documentId?: string }) 
                   onChange={(e) => setDoc({ ...doc, issue_date: e.target.value })}
                 />
               </Field>
-              <Field label="Due date">
+              <Field label={doc.doc_type === "quotation" ? "Valid until" : "Due date"}>
                 <Input
                   type="date"
                   value={doc.due_date ?? ""}
@@ -773,6 +773,67 @@ export function BusinessDocumentEditor({ documentId }: { documentId?: string }) 
                 />
               </div>
             ) : null}
+            <Field label="Your KRA PIN">
+              <Input
+                placeholder="e.g. P051234567X"
+                value={doc.from_party.kra_pin ?? ""}
+                onChange={(e) =>
+                  setDoc({
+                    ...doc,
+                    from_party: { ...doc.from_party, kra_pin: e.target.value.toUpperCase() },
+                  })
+                }
+              />
+            </Field>
+            {doc.doc_type === "invoice" || doc.doc_type === "quotation" ? (
+              <div className="space-y-2">
+                <Label className="text-xs">How customers pay you (shown on the document)</Label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Input
+                    placeholder="M-Pesa paybill no."
+                    inputMode="numeric"
+                    value={doc.from_party.mpesa_paybill ?? ""}
+                    onChange={(e) =>
+                      setDoc({
+                        ...doc,
+                        from_party: { ...doc.from_party, mpesa_paybill: e.target.value },
+                      })
+                    }
+                  />
+                  <Input
+                    placeholder={`Paybill account (blank = ${doc.doc_number})`}
+                    value={doc.from_party.mpesa_account ?? ""}
+                    onChange={(e) =>
+                      setDoc({
+                        ...doc,
+                        from_party: { ...doc.from_party, mpesa_account: e.target.value },
+                      })
+                    }
+                  />
+                </div>
+                <Input
+                  placeholder="M-Pesa Buy Goods till no."
+                  inputMode="numeric"
+                  value={doc.from_party.mpesa_till ?? ""}
+                  onChange={(e) =>
+                    setDoc({
+                      ...doc,
+                      from_party: { ...doc.from_party, mpesa_till: e.target.value },
+                    })
+                  }
+                />
+                <Input
+                  placeholder="Bank, branch and account no."
+                  value={doc.from_party.bank_details ?? ""}
+                  onChange={(e) =>
+                    setDoc({
+                      ...doc,
+                      from_party: { ...doc.from_party, bank_details: e.target.value },
+                    })
+                  }
+                />
+              </div>
+            ) : null}
           </Section>
 
           <Section title="Client / customer">
@@ -814,6 +875,18 @@ export function BusinessDocumentEditor({ documentId }: { documentId?: string }) 
                 />
               </Field>
             </div>
+            <Field label="Client KRA PIN (optional)">
+              <Input
+                placeholder="e.g. P051234567X"
+                value={doc.to_party.kra_pin ?? ""}
+                onChange={(e) =>
+                  setDoc({
+                    ...doc,
+                    to_party: { ...doc.to_party, kra_pin: e.target.value.toUpperCase() },
+                  })
+                }
+              />
+            </Field>
           </Section>
 
           <Section title="Line items">
@@ -848,7 +921,7 @@ export function BusinessDocumentEditor({ documentId }: { documentId?: string }) 
               </Button>
             </div>
             <div className="grid grid-cols-2 gap-2 pt-2">
-              <Field label="Tax %">
+              <Field label={doc.currency === "KES" ? "VAT %" : "Tax %"}>
                 <Input
                   type="number"
                   min={0}

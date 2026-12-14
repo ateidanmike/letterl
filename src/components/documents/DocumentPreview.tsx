@@ -1,5 +1,13 @@
 import { forwardRef, useEffect, useState } from "react";
-import { DOC_TYPES, calcTotals, formatMoney, type BusinessDoc } from "@/lib/documents/types";
+import {
+  DOC_TYPES,
+  calcTotals,
+  formatDocDate,
+  formatMoney,
+  paymentLines,
+  taxLabel,
+  type BusinessDoc,
+} from "@/lib/documents/types";
 import { makeQrDataUrl } from "@/lib/letterhead/qr";
 
 const A4_W = 794;
@@ -67,6 +75,7 @@ function Header({ doc }: { doc: BusinessDoc }) {
         <div style={{ fontSize: 11, color: "#64748b", whiteSpace: "pre-line" }}>
           {[doc.from_party.address, doc.from_party.website].filter(Boolean).join("\n")}
         </div>
+        <SellerPin doc={doc} />
       </div>
     </div>
   );
@@ -78,10 +87,26 @@ function Meta({ doc, label, color }: { doc: BusinessDoc; label: string; color: s
       <div style={{ fontSize: 36, fontWeight: 800, letterSpacing: 1, color }}>{label}</div>
       <div style={{ fontSize: 11, color: "#475569", marginTop: 6 }}>
         <div><b>No.</b> {doc.doc_number}</div>
-        {doc.issue_date && <div><b>Date:</b> {doc.issue_date}</div>}
-        {doc.due_date && doc.doc_type === "invoice" && <div><b>Due:</b> {doc.due_date}</div>}
+        <DateLines doc={doc} />
       </div>
     </div>
+  );
+}
+
+function SellerPin({ doc, color = "#64748b" }: { doc: BusinessDoc; color?: string }) {
+  const pin = doc.from_party.kra_pin?.trim();
+  if (!pin) return null;
+  return <div style={{ fontSize: 11, color, fontWeight: 600 }}>KRA PIN: {pin}</div>;
+}
+
+function DateLines({ doc }: { doc: BusinessDoc }) {
+  const dueLabel =
+    doc.doc_type === "invoice" ? "Due:" : doc.doc_type === "quotation" ? "Valid until:" : null;
+  return (
+    <>
+      {doc.issue_date && <div><b>Date:</b> {formatDocDate(doc.issue_date, doc)}</div>}
+      {doc.due_date && dueLabel && <div><b>{dueLabel}</b> {formatDocDate(doc.due_date, doc)}</div>}
+    </>
   );
 }
 
@@ -119,7 +144,7 @@ function Totals({ doc, totals, fmt, color }: TplProps & { color: string }) {
     <div style={{ marginTop: 16, marginLeft: "auto", width: 280, fontSize: 12 }}>
       <Row label="Subtotal" value={fmt(totals.subtotal)} />
       {totals.discount > 0 && <Row label="Discount" value={`- ${fmt(totals.discount)}`} />}
-      {doc.tax_rate > 0 && <Row label={`Tax (${doc.tax_rate}%)`} value={fmt(totals.tax)} />}
+      {doc.tax_rate > 0 && <Row label={taxLabel(doc)} value={fmt(totals.tax)} />}
       <div style={{ background: color, color: "#fff", padding: "10px 12px", borderRadius: 6, marginTop: 6, display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
         <span>{doc.doc_type === "receipt" ? "Amount Paid" : "Total"}</span>
         <span>{fmt(totals.total)}</span>
@@ -146,6 +171,9 @@ function BillTo({ doc }: { doc: BusinessDoc }) {
       <div style={{ fontSize: 11, color: "#64748b", whiteSpace: "pre-line" }}>{doc.to_party.address}</div>
       {doc.to_party.email && <div style={{ fontSize: 11, color: "#64748b" }}>{doc.to_party.email}</div>}
       {doc.to_party.phone && <div style={{ fontSize: 11, color: "#64748b" }}>{doc.to_party.phone}</div>}
+      {doc.to_party.kra_pin?.trim() && (
+        <div style={{ fontSize: 11, color: "#64748b" }}>KRA PIN: {doc.to_party.kra_pin.trim()}</div>
+      )}
     </div>
   );
 }
@@ -171,9 +199,27 @@ function Footer({ doc }: { doc: BusinessDoc }) {
   const showStamp = doc.show_company_stamp && doc.company_stamp_data;
   const showSignature = doc.signature_name || doc.signature_data || showStamp;
   const showAssets = showSignature || qrData;
+  const payment =
+    doc.doc_type === "invoice" || doc.doc_type === "quotation" ? paymentLines(doc) : [];
 
   return (
     <div style={{ marginTop: 28, fontSize: 10.5, color: "#475569" }}>
+      {payment.length > 0 && (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: "8px 12px",
+            border: `1px solid ${doc.primary_color}`,
+            borderRadius: 6,
+            color: "#0f172a",
+          }}
+        >
+          <div style={{ fontWeight: 700, marginBottom: 2 }}>How to pay</div>
+          {payment.map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+        </div>
+      )}
       {doc.notes && (<div><b>Notes:</b> {doc.notes}</div>)}
       {doc.terms && (<div style={{ marginTop: 4 }}><b>Terms:</b> {doc.terms}</div>)}
       {showAssets && (
@@ -239,6 +285,7 @@ function ClassicTemplate({ doc, label, totals, fmt }: TplProps) {
         {doc.logo_url && <img src={doc.logo_url} alt="" style={{ maxHeight: 64, maxWidth: 200, objectFit: "contain" }} />}
         <div style={{ fontWeight: 700, fontSize: 22, marginTop: 8 }}>{doc.from_party.name || "Your Company"}</div>
         <div style={{ fontSize: 11, color: "#64748b" }}>{doc.from_party.address}</div>
+        <SellerPin doc={doc} />
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginTop: 24 }}>
         <BillTo doc={doc} />
@@ -260,6 +307,7 @@ function MinimalTemplate({ doc, label, totals, fmt }: TplProps) {
           <div>{doc.from_party.name}</div>
           <div>{doc.from_party.email}</div>
           {doc.from_party.website && <div>{doc.from_party.website}</div>}
+          <SellerPin doc={doc} />
         </div>
       </div>
       <div style={{ borderTop: `1px solid ${doc.primary_color}`, marginTop: 8 }} />
@@ -267,8 +315,7 @@ function MinimalTemplate({ doc, label, totals, fmt }: TplProps) {
         <BillTo doc={doc} />
         <div style={{ fontSize: 11, color: "#475569" }}>
           <div><b>No.</b> {doc.doc_number}</div>
-          {doc.issue_date && <div><b>Date:</b> {doc.issue_date}</div>}
-          {doc.due_date && doc.doc_type === "invoice" && <div><b>Due:</b> {doc.due_date}</div>}
+          <DateLines doc={doc} />
         </div>
       </div>
       <ItemsTable doc={doc} fmt={fmt} color="#0f172a" />
@@ -317,13 +364,13 @@ function DeliverySimpleTemplate({ doc, label }: TplProps) {
         <tbody>
           <tr>
             <DeliveryMetaCell label="DATE" />
-            <DeliveryMetaCell value={doc.issue_date ?? ""} />
+            <DeliveryMetaCell value={doc.issue_date ? formatDocDate(doc.issue_date, doc) : ""} />
             <DeliveryMetaCell label="ORDER #" />
             <DeliveryMetaCell value={doc.doc_number} />
           </tr>
           <tr>
             <DeliveryMetaCell label="SHIPPING DATE" />
-            <DeliveryMetaCell value={doc.due_date ?? ""} />
+            <DeliveryMetaCell value={doc.due_date ? formatDocDate(doc.due_date, doc) : ""} />
             <DeliveryMetaCell label="SHIPPING TIME" />
             <DeliveryMetaCell value="" />
           </tr>
@@ -415,12 +462,13 @@ function BoldTemplate({ doc, label, totals, fmt }: TplProps) {
           {doc.logo_url && <img src={doc.logo_url} alt="" style={{ maxHeight: 48, filter: "brightness(0) invert(1)" }} />}
           <div style={{ fontWeight: 700, fontSize: 18, marginTop: 6 }}>{doc.from_party.name || "Your Company"}</div>
           <div style={{ fontSize: 11, opacity: 0.85 }}>{doc.from_party.email} · {doc.from_party.phone}</div>
+          <SellerPin doc={doc} color="inherit" />
         </div>
         <div style={{ textAlign: "right" }}>
           <div style={{ fontSize: 38, fontWeight: 800, letterSpacing: 1 }}>{label}</div>
           <div style={{ fontSize: 11, opacity: 0.9, marginTop: 6 }}>
             <div>No. {doc.doc_number}</div>
-            {doc.issue_date && <div>Date: {doc.issue_date}</div>}
+            {doc.issue_date && <div>Date: {formatDocDate(doc.issue_date, doc)}</div>}
           </div>
         </div>
       </div>
