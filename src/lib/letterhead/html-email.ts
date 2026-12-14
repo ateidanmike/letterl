@@ -1,4 +1,30 @@
 import type { Brand, Letterhead } from "./types";
+import { bodyToHtml } from "./rich-text";
+
+/** Email clients ignore stylesheets, so the body's spacing goes inline. */
+const EMAIL_TAG_STYLES: Record<string, string> = {
+  p: "margin:0 0 1em;",
+  ul: "margin:0 0 1em;padding-left:1.6em;",
+  ol: "margin:0 0 1em;padding-left:1.6em;",
+  li: "margin:0 0 0.25em;",
+  h1: "margin:0 0 0.6em;font-size:1.6em;",
+  h2: "margin:0 0 0.6em;font-size:1.35em;",
+  h3: "margin:0 0 0.6em;font-size:1.15em;",
+  blockquote: "margin:0 0 1em;padding-left:1em;border-left:3px solid #cbd5e1;color:#475569;",
+  a: "color:#0067ec;",
+};
+
+function emailBodyHtml(body: string) {
+  return bodyToHtml(body)
+    .replace(/<li><p>(.*?)<\/p><\/li>/g, "<li>$1</li>")
+    .replace(
+      /<(p|ul|ol|li|h1|h2|h3|blockquote|a)(\s+style="([^"]*)")?/g,
+      (_m, tag: string, _s, style?: string) => {
+        const base = EMAIL_TAG_STYLES[tag] ?? "";
+        return `<${tag} style="${base}${style ?? ""}"`;
+      },
+    );
+}
 
 function esc(s: string | null | undefined) {
   return (s ?? "")
@@ -20,7 +46,7 @@ export function buildHtmlEmail(brand: Brand, letter: Letterhead) {
         day: "numeric",
       })
     : "";
-  const bodyHtml = esc(letter.body).replace(/\n/g, "<br/>");
+  const bodyHtml = emailBodyHtml(letter.body);
   const recipientHtml = esc(letter.recipient).replace(/\n/g, "<br/>");
 
   const logo = brand.logo_url

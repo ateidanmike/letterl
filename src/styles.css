@@ -316,3 +316,103 @@
     transition: none;
   }
 }
+
+/* Rich letter body: the same rules on screen, in the editor and in PDF/PNG exports. */
+.letter-rich {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.letter-rich p {
+  margin: 0 0 1em;
+}
+.letter-rich h1,
+.letter-rich h2,
+.letter-rich h3 {
+  margin: 0.2em 0 0.6em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.letter-rich h1 {
+  font-size: 1.6em;
+}
+.letter-rich h2 {
+  font-size: 1.35em;
+}
+.letter-rich h3 {
+  font-size: 1.15em;
+}
+.letter-rich ul,
+.letter-rich ol {
+  margin: 0 0 1em;
+  padding-left: 1.6em;
+}
+.letter-rich ul {
+  list-style: disc;
+}
+.letter-rich ol {
+  list-style: decimal;
+}
+.letter-rich li > p {
+  margin: 0 0 0.25em;
+}
+.letter-rich blockquote {
+  margin: 0 0 1em;
+  padding-left: 1em;
+  border-left: 3px solid #cbd5e1;
+  color: #475569;
+}
+.letter-rich a {
+  color: #0067ec;
+  text-decoration: underline;
+}
+.letter-rich mark {
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.letter-rich .ProseMirror {
+  outline: none;
+  min-height: 8em;
+}
+.letter-rich .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* Fields typed straight onto the letter page. */
+.letter-field {
+  display: block;
+  width: 100%;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  resize: none;
+  overflow: hidden;
+  border-radius: 2px;
+  outline: 1px dashed transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.15s;
+}
+.letter-field::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+.letter-editable .letter-field:hover,
+.letter-editable .letter-rich:hover {
+  outline-color: #cbd5e1;
+}
+.letter-editable .letter-field:focus,
+.letter-editable .letter-rich:focus-within {
+  outline: 1px dashed #0067ec;
+}
+.letter-editable .letter-rich {
+  border-radius: 2px;
+  outline: 1px dashed transparent;
+  outline-offset: 3px;
+}
