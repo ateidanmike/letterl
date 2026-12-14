@@ -104,6 +104,15 @@ describe("confirmUrl", () => {
     );
   });
 
+  it("always points at the confirm page, even when Supabase gives the bare Site URL", () => {
+    expect(confirmUrl({ redirect_to: "https://zuridoc.com" }, "h", "recovery")).toBe(
+      "https://zuridoc.com/auth/confirm?token_hash=h&type=recovery",
+    );
+    expect(
+      confirmUrl({ redirect_to: "https://www.zuridoc.com/" }, "h", "email", "/dashboard"),
+    ).toBe("https://www.zuridoc.com/auth/confirm?token_hash=h&type=email&next=%2Fdashboard");
+  });
+
   it("escapes the token so it cannot add parameters", () => {
     expect(confirmUrl(data, "a&next=//evil.example", "email")).toContain(
       "token_hash=a%26next%3D%2F%2Fevil.example",

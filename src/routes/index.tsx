@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { AnimatePresence, MotionConfig, motion, useAnimationControls } from "framer-motion";
 import {
@@ -257,6 +257,15 @@ const money = (value: number) => value.toLocaleString("en-KE");
 
 function Index() {
   const { user } = useAuth();
+
+  // Older emails, and any whose redirect Supabase rejected, link to the
+  // homepage with the token. Hand those to the confirm page that can use it.
+  useEffect(() => {
+    const search = new URLSearchParams(window.location.search);
+    if (search.get("token_hash")) {
+      window.location.replace(`/auth/confirm${window.location.search}`);
+    }
+  }, []);
   const primaryHref = user ? "/dashboard" : "/login";
   const primaryLabel = user ? "Open app" : "Start free";
 
