@@ -29,7 +29,8 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { text } = await req.json();
+    const { text, format } = await req.json();
+    const isHtml = format === "html";
     if (typeof text !== "string" || !text.trim()) {
       return json({ error: "Missing text" }, 400);
     }
@@ -47,8 +48,9 @@ Deno.serve(async (req) => {
         systemInstruction: {
           parts: [
             {
-              text:
-                "You are a copy editor. Fix only grammar, spelling, and punctuation. Preserve the original tone, meaning, paragraph breaks, and line breaks exactly. Do not add commentary, do not rewrite for style, do not add or remove content. Return only the corrected text with no surrounding quotes or labels.",
+              text: isHtml
+                ? "You are a copy editor. The input is an HTML fragment. Fix only grammar, spelling, and punctuation in its text. Keep every HTML tag and attribute exactly as it is, in the same place; change only the words between tags. Preserve the original tone and meaning. Do not add commentary, do not rewrite for style, do not add or remove content. Return only the corrected HTML, with no code fences, quotes or labels."
+                : "You are a copy editor. Fix only grammar, spelling, and punctuation. Preserve the original tone, meaning, paragraph breaks, and line breaks exactly. Do not add commentary, do not rewrite for style, do not add or remove content. Return only the corrected text with no surrounding quotes or labels.",
             },
           ],
         },
@@ -75,7 +77,9 @@ Deno.serve(async (req) => {
     }
 
     const data = (await res.json()) as GeminiResponse;
-    const cleaned = geminiText(data);
+    let cleaned = geminiText(data);
+    // Models sometimes wrap HTML in a code fence despite the instruction.
+    if (isHtml) cleaned = cleaned.replace(/^```(?:html)?\s*/i, "").replace(/\s*```$/, "");
     if (!cleaned) return json({ error: "Gemini returned no text" }, 500);
     return json({ cleaned: cleaned.trim() }, 200);
   } catch (e) {

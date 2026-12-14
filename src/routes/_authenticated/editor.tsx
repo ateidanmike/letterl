@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
@@ -6,8 +6,20 @@ import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -23,13 +35,23 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { Sparkles, Save, Download, ArrowLeft, RotateCcw, Share2, BookmarkPlus } from "lucide-react";
-import { LetterheadPreview } from "@/components/letterhead/LetterheadPreview";
+import {
+  Sparkles,
+  Save,
+  Download,
+  ArrowLeft,
+  RotateCcw,
+  Share2,
+  BookmarkPlus,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { LetterheadPreview, type LetterEditing } from "@/components/letterhead/LetterheadPreview";
+import { RichTextToolbar, useLetterBodyEditor } from "@/components/letterhead/RichTextEditor";
 import { AiPanel } from "@/components/letterhead/AiPanel";
 import { SignaturePad } from "@/components/letterhead/SignaturePad";
 import {
   DEFAULT_LETTERHEAD,
-  FONTS,
   TEMPLATES,
   PAGE_FORMATS,
   THEME_PRESETS,
@@ -51,6 +73,14 @@ import {
   type ColorPair,
 } from "@/lib/letterhead/brand-colors";
 import { invokeEdgeFunction } from "@/lib/edge-functions";
+import {
+  bodyToPlainText,
+  isBodyEmpty,
+  isHtmlBody,
+  plainTextToHtml,
+} from "@/lib/letterhead/rich-text";
+
+const PAGE_WIDTH = 794;
 
 const searchSchema = z.object({ id: z.string().optional() });
 
@@ -78,6 +108,13 @@ function Editor() {
   const { id } = Route.useSearch();
 
   const [brand, setBrand] = useState<Brand>(emptyBrand);
+  /** False until the user has saved a brand; the editor then points them to onboarding. */
+  const [hasBrand, setHasBrand] = useState(true);
+  const [signatureOpen, setSignatureOpen] = useState(false);
+  /** Page zoom chosen by the user; null fits the page to the available width. */
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [fitScale, setFitScale] = useState(1);
+  const pageShellRef = useRef<HTMLDivElement>(null);
   const [letter, setLetter] = useState<Letterhead>(DEFAULT_LETTERHEAD);
   /** The brand's colours, taken from its logo; null when there is no brand yet. */
   const [brandColors, setBrandColors] = useState<ColorPair | null>(null);
@@ -157,6 +194,7 @@ function Editor() {
         next = { ...next, ...fromBrand };
       }
       setBrandColors(fromBrand);
+      setHasBrand(!!brandRow);
       if (letterRow) {
         next = {
           title: letterRow.title,
@@ -299,11 +337,13 @@ function Editor() {
   };
 
   const cleanText = async () => {
-    if (!letter.body.trim()) return toast.error("Add some text first");
+    if (isBodyEmpty(letter.body)) return toast.error("Add some text first");
     setCleaning(true);
     try {
+      // Rich bodies go as HTML so bold, lists and links survive the clean-up.
+      const rich = isHtmlBody(letter.body);
       const data = await invokeEdgeFunction<{ cleaned?: string; error?: string }>("clean-text", {
-        body: { text: letter.body },
+        body: rich ? { text: letter.body, format: "html" } : { text: letter.body },
       });
       if (data?.error) {
         toast.error(data.error);
@@ -314,8 +354,8 @@ function Editor() {
         return;
       }
       setPreviousBody(letter.body);
-      set("body", data.cleaned);
-      toast.success("Text cleaned. You can revert if needed.");
+      set("body", isHtmlBody(data.cleaned) ? data.cleaned : plainTextToHtml(data.cleaned));
+      toast.success("Text cleaned. You can undo it if needed.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "AI clean-up failed");
     } finally {
@@ -415,8 +455,32 @@ function Editor() {
 
   const followsBrand = brandColors ? sameColors(letter, brandColors) : false;
 
-  const previewScale = 0.6;
-  const previewKey = useMemo(() => JSON.stringify({ brand, letter }), [brand, letter]);
+  const editor = useLetterBodyEditor(letter.body, (html) => set("body", html));
+  const editing = useMemo<LetterEditing>(
+    () => ({
+      editor,
+      onChange: (patch) => setLetter((l) => ({ ...l, ...patch })),
+      onSignatureClick: () => setSignatureOpen(true),
+    }),
+    [editor],
+  );
+
+  // Fit the page to the column; small screens keep a readable minimum and scroll sideways.
+  useEffect(() => {
+    const shell = pageShellRef.current;
+    if (!shell) return;
+    const update = () => {
+      const style = window.getComputedStyle(shell);
+      const inner =
+        shell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      if (inner > 0) setFitScale(Math.min(1, inner / PAGE_WIDTH));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [loaded, loadError]);
+  const pageScale = zoom ?? Math.max(fitScale, 0.7);
 
   if (!loaded) {
     return <p className="p-10 text-muted-foreground">Loading…</p>;
@@ -445,373 +509,390 @@ function Editor() {
     );
   }
 
+  const zoomOptions = [0.5, 0.75, 1, 1.25];
+  const zoomOut = () =>
+    setZoom([...zoomOptions].reverse().find((z) => z < pageScale - 0.01) ?? zoomOptions[0]);
+  const zoomIn = () => setZoom(zoomOptions.find((z) => z > pageScale + 0.01) ?? pageScale);
+
   return (
     <div className="ambient-bg min-h-screen overflow-x-hidden">
-      <div className="mx-auto grid w-full max-w-7xl gap-4 px-3 py-4 sm:gap-5 sm:px-6 sm:py-8 lg:grid-cols-[minmax(320px,420px)_1fr]">
-        {/* Controls */}
-        <div className="min-w-0 space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <Button variant="ghost" size="sm" onClick={() => void goBack()}>
-              <ArrowLeft className="mr-2 h-4 w-4" /> Back
+      <div className="mx-auto w-full max-w-7xl px-3 py-4 sm:px-6 sm:py-6">
+        {/* Top bar */}
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={() => void goBack()} aria-label="Back">
+              <ArrowLeft className="h-4 w-4" />
             </Button>
-            <div className="grid min-w-0 grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:flex">
-              <Button size="sm" onClick={save} disabled={saving} className="min-w-0">
-                <Save className="mr-2 h-4 w-4 shrink-0" />{" "}
-                <span className="truncate">{saving ? "Saving…" : "Save"}</span>
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="sm" variant="default" className="min-w-0">
-                    <Download className="mr-2 h-4 w-4 shrink-0" />{" "}
-                    <span className="truncate">Export</span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent>
-                  <DropdownMenuItem onClick={downloadPdf}>Download PDF</DropdownMenuItem>
-                  <DropdownMenuItem onClick={downloadDocx}>Download DOCX</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => downloadPng("image/png")}>
-                    Download PNG
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => downloadPng("image/jpeg")}>
-                    Download JPG
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={downloadHtml}>Download HTML email</DropdownMenuItem>
-                  <DropdownMenuItem onClick={saveAsTemplate}>
-                    <BookmarkPlus className="mr-2 h-4 w-4" /> Save as template
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+            <div className="min-w-0 flex-1">
+              <Input
+                value={letter.title}
+                onChange={(e) => set("title", e.target.value)}
+                placeholder="Letterhead title"
+                aria-label="Letterhead title"
+                className="h-9 text-base font-semibold"
+              />
+              <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
+                {saveState === "saving"
+                  ? "Saving…"
+                  : saveState === "error"
+                    ? "Couldn't save. Check your connection and press Save."
+                    : saveState === "dirty"
+                      ? id
+                        ? "Unsaved changes…"
+                        : "Not saved yet. Press Save to keep this letterhead."
+                      : "All changes saved"}
+              </p>
             </div>
           </div>
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <Button size="sm" onClick={save} disabled={saving} className="min-w-0">
+              <Save className="mr-2 h-4 w-4 shrink-0" />{" "}
+              <span className="truncate">{saving ? "Saving…" : "Save"}</span>
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="default" className="min-w-0">
+                  <Download className="mr-2 h-4 w-4 shrink-0" />{" "}
+                  <span className="truncate">Export</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={downloadPdf}>Download PDF</DropdownMenuItem>
+                <DropdownMenuItem onClick={downloadDocx}>Download DOCX</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => downloadPng("image/png")}>
+                  Download PNG
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => downloadPng("image/jpeg")}>
+                  Download JPG
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={downloadHtml}>Download HTML email</DropdownMenuItem>
+                <DropdownMenuItem onClick={saveAsTemplate}>
+                  <BookmarkPlus className="mr-2 h-4 w-4" /> Save as template
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
 
-          <p className="text-xs text-muted-foreground" aria-live="polite">
-            {saveState === "saving"
-              ? "Saving…"
-              : saveState === "error"
-                ? "Couldn't save. Check your connection and press Save."
-                : saveState === "dirty"
-                  ? id
-                    ? "Unsaved changes…"
-                    : "Not saved yet. Press Save to keep this letterhead."
-                  : "All changes saved"}
-          </p>
+        {!hasBrand && (
+          <div className="mb-4 flex flex-col gap-2 border-2 border-[var(--nb-ink)] bg-secondary px-4 py-3 text-sm text-secondary-foreground shadow-[3px_3px_0_0_var(--nb-ink)] sm:flex-row sm:items-center sm:justify-between">
+            <span className="font-semibold">
+              Your letter has no logo or company details yet. Set up your brand once and every
+              letter uses it.
+            </span>
+            <Button asChild size="sm" variant="outline" className="shrink-0">
+              <Link to="/onboarding">Set up my brand</Link>
+            </Button>
+          </div>
+        )}
 
-          <Input
-            value={letter.title}
-            onChange={(e) => set("title", e.target.value)}
-            placeholder="Letterhead title"
-            className="text-base font-semibold"
-          />
-
-          <Section title="AI assistant">
-            <AiPanel
-              body={letter.body}
-              onApplyBody={(text) => {
-                setPreviousBody(letter.body);
-                set("body", text);
-              }}
-              onSubject={(s) => set("subject", s)}
-            />
-          </Section>
-
-          <Section title="Themes">
-            <div className="flex flex-wrap gap-2">
-              {THEME_PRESETS.map((t) => (
+        <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-6">
+          {/* Page + toolbar: the letter is edited right on the page. */}
+          <div className="min-w-0 lg:order-2">
+            <div className="sticky top-[78px] z-30 mb-3 flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <RichTextToolbar
+                  editor={editor}
+                  fontFamily={letter.font_family}
+                  fontSize={letter.font_size}
+                  onFontFamily={(f) => set("font_family", f)}
+                  onFontSize={(n) => set("font_size", n)}
+                  brandColors={[letter.primary_color, letter.accent_color]}
+                />
+              </div>
+              <div className="flex items-center gap-1 border-2 border-[var(--nb-ink)] bg-card p-1.5 shadow-[3px_3px_0_0_var(--nb-ink)]">
                 <button
-                  key={t.id}
-                  onClick={() => applyTheme(t.id)}
-                  className="border-2 border-[var(--nb-ink)] bg-card px-3 py-1 text-xs font-bold transition-transform hover:-rotate-2 hover:bg-accent hover:text-accent-foreground"
-                  style={{
-                    borderColor: brandColors?.primary_color ?? t.primary_color,
-                    color: brandColors?.primary_color ?? t.primary_color,
-                  }}
+                  type="button"
+                  onClick={zoomOut}
+                  aria-label="Zoom out"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded hover:bg-muted"
                 >
-                  {t.name}
+                  <ZoomOut className="h-4 w-4" />
                 </button>
-              ))}
-            </div>
-          </Section>
-
-          <Section title="Template">
-            <div className="grid gap-2 sm:grid-cols-2">
-              {TEMPLATES.map((t) => (
                 <button
-                  key={t.id}
-                  onClick={() => set("template", t.id)}
-                  className={`rounded-md border p-3 text-left text-xs transition ${
-                    letter.template === t.id
-                      ? "border-primary bg-primary/5 ring-1 ring-primary"
-                      : "hover:border-foreground/30"
-                  }`}
+                  type="button"
+                  onClick={() => setZoom(null)}
+                  title="Fit to width"
+                  className="h-8 min-w-12 rounded px-1 text-xs font-bold tabular-nums hover:bg-muted"
                 >
-                  <div className="font-semibold">{t.name}</div>
-                  <div className="text-muted-foreground">{t.description}</div>
+                  {Math.round(pageScale * 100)}%
                 </button>
-              ))}
-            </div>
-          </Section>
-
-          <Section title="Page setup">
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div>
-                <Label className="text-xs">Format</Label>
-                <Select
-                  value={letter.page_format ?? "a4"}
-                  onValueChange={(v) => set("page_format", v as PageFormat)}
+                <button
+                  type="button"
+                  onClick={zoomIn}
+                  aria-label="Zoom in"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded hover:bg-muted"
                 >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PAGE_FORMATS.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  <ZoomIn className="h-4 w-4" />
+                </button>
               </div>
-              <div>
-                <Label className="text-xs">Orientation</Label>
-                <Select
-                  value={letter.page_orientation ?? "portrait"}
-                  onValueChange={(v) => set("page_orientation", v as PageOrientation)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="portrait">Portrait</SelectItem>
-                    <SelectItem value="landscape">Landscape</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="sm:col-span-2">
-                <Label className="text-xs">Margin: {letter.margin_mm ?? 18} mm</Label>
-                <Slider
-                  min={0}
-                  max={40}
-                  step={1}
-                  value={[letter.margin_mm ?? 18]}
-                  onValueChange={(v) => set("margin_mm", v[0])}
-                />
-              </div>
-              <label className="flex items-center gap-2 text-xs sm:col-span-2">
-                <input
-                  type="checkbox"
-                  checked={!!letter.show_qr}
-                  onChange={(e) => set("show_qr", e.target.checked)}
-                />
-                Show QR code linking to share URL
-              </label>
             </div>
-          </Section>
-
-          <Section title="Share link">
-            <div className="space-y-2">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div>
-                  <Label className="text-xs">Expires (optional)</Label>
-                  <Input
-                    type="datetime-local"
-                    value={shareExpiry}
-                    onChange={(e) => setShareExpiry(e.target.value)}
-                  />
-                </div>
-                <label className="flex items-end gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={shareAllowDl}
-                    onChange={(e) => setShareAllowDl(e.target.checked)}
-                  />
-                  Allow PDF download
-                </label>
-              </div>
-              <Button size="sm" variant="secondary" onClick={generateShare} className="w-full">
-                <Share2 className="mr-2 h-4 w-4" /> Generate share link
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                {shareLink
-                  ? "Anyone with this link can view the letter. The QR code on the letter opens the same link."
-                  : "Create a share link to let someone view this letter online. The QR code needs one too."}
-              </p>
-              {shareLink && (
-                <Input
-                  readOnly
-                  value={shareLink}
-                  onClick={(e) => (e.target as HTMLInputElement).select()}
-                  className="text-xs"
-                />
-              )}
-            </div>
-          </Section>
-
-          <Section title="Typography">
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div>
-                <Label className="text-xs">Font</Label>
-                <Select value={letter.font_family} onValueChange={(v) => set("font_family", v)}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {FONTS.map((f) => (
-                      <SelectItem key={f} value={f} style={{ fontFamily: f }}>
-                        {f}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label className="text-xs">Size: {letter.font_size}pt</Label>
-                <Slider
-                  min={9}
-                  max={16}
-                  step={1}
-                  value={[letter.font_size]}
-                  onValueChange={(v) => set("font_size", v[0])}
+            <div ref={pageShellRef} className="overflow-x-auto bg-muted/30 p-2 sm:p-4">
+              <div className="mx-auto w-fit">
+                <LetterheadPreview
+                  brand={brand}
+                  letter={letter}
+                  scale={pageScale}
+                  qrUrl={shareLink}
+                  editing={editing}
                 />
               </div>
             </div>
-          </Section>
+            <p className="mt-2 text-center text-xs text-muted-foreground">
+              Click anywhere on the letter to type. Select text to format it with the toolbar.
+            </p>
+          </div>
 
-          <Section title="Colors">
-            <div className="grid gap-2 sm:grid-cols-2">
-              <ColorRow
-                label="Primary"
-                value={letter.primary_color}
-                onChange={(v) => set("primary_color", v)}
-              />
-              <ColorRow
-                label="Accent"
-                value={letter.accent_color}
-                onChange={(v) => set("accent_color", v)}
-              />
-            </div>
-            {brandColors && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-muted-foreground">
-                  {followsBrand
-                    ? brand.logo_url
-                      ? "Matched to your brand logo."
-                      : "Matched to your brand colors."
-                    : "Custom colors for this letter."}
-                </p>
-                {!followsBrand && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setLetter((l) => ({ ...l, ...brandColors }))}
-                  >
-                    <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                    {brand.logo_url ? "Use logo colors" : "Use brand colors"}
-                  </Button>
-                )}
-              </div>
-            )}
-          </Section>
-
-          <Section title="Letter">
-            <div className="space-y-3">
-              <div>
-                <Label className="text-xs">Date</Label>
-                <Input
-                  type="date"
-                  value={letter.letter_date ?? ""}
-                  onChange={(e) => set("letter_date", e.target.value || null)}
-                />
-              </div>
-              <div>
-                <Label className="text-xs">Recipient</Label>
-                <Textarea
-                  rows={3}
-                  value={letter.recipient}
-                  onChange={(e) => set("recipient", e.target.value)}
-                  placeholder={"Jane Doe\nABC Ltd\nNairobi"}
-                />
-              </div>
-              <div>
-                <Label className="text-xs">Subject</Label>
-                <Input value={letter.subject} onChange={(e) => set("subject", e.target.value)} />
-              </div>
-              <div>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <Label className="text-xs">Body</Label>
-                  <div className="flex gap-1">
-                    {previousBody !== null && (
-                      <Button size="sm" variant="ghost" onClick={revert}>
-                        <RotateCcw className="mr-1 h-3 w-3" /> Revert
-                      </Button>
-                    )}
-                    <Button size="sm" variant="secondary" onClick={cleanText} disabled={cleaning}>
-                      <Sparkles className="mr-1 h-3 w-3" />
-                      {cleaning ? "Cleaning…" : "AI clean"}
-                    </Button>
+          {/* Settings */}
+          <div className="min-w-0 lg:order-1">
+            <Accordion
+              type="multiple"
+              defaultValue={["design"]}
+              className="glass divide-y-2 divide-[var(--nb-ink)] border-0"
+            >
+              <SettingsItem value="design" title="Design">
+                <div className="space-y-3">
+                  <div>
+                    <Label className="text-xs">Quick themes</Label>
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {THEME_PRESETS.map((t) => (
+                        <button
+                          key={t.id}
+                          onClick={() => applyTheme(t.id)}
+                          className="border-2 border-[var(--nb-ink)] bg-card px-3 py-1 text-xs font-bold transition-transform hover:-rotate-2 hover:bg-accent hover:text-accent-foreground"
+                          style={{
+                            borderColor: brandColors?.primary_color ?? t.primary_color,
+                            color: brandColors?.primary_color ?? t.primary_color,
+                          }}
+                        >
+                          {t.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Layout</Label>
+                    <div className="mt-1 grid grid-cols-2 gap-2">
+                      {TEMPLATES.map((t) => (
+                        <button
+                          key={t.id}
+                          onClick={() => set("template", t.id)}
+                          title={t.description}
+                          className={`rounded-md border p-2 text-left text-xs transition ${
+                            letter.template === t.id
+                              ? "border-primary bg-primary/5 ring-1 ring-primary"
+                              : "hover:border-foreground/30"
+                          }`}
+                        >
+                          <div className="font-semibold">{t.name}</div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-                <Textarea
-                  rows={10}
-                  value={letter.body}
-                  onChange={(e) => set("body", e.target.value)}
-                  placeholder="Dear Jane,&#10;&#10;..."
-                />
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div>
-                  <Label className="text-xs">Signature name</Label>
-                  <Input
-                    value={letter.signature_name}
-                    onChange={(e) => set("signature_name", e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs">Title</Label>
-                  <Input
-                    value={letter.signature_title}
-                    onChange={(e) => set("signature_title", e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="mt-3">
-                <Label className="text-xs">Signature image</Label>
-                <SignaturePad
-                  value={letter.signature_data ?? null}
-                  onChange={(v) => set("signature_data", v)}
-                />
-              </div>
-            </div>
-          </Section>
-        </div>
+              </SettingsItem>
 
-        {/* Preview */}
-        <div className="min-w-0 lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)] lg:overflow-auto">
-          <Card className="glass">
-            <CardContent className="overflow-auto bg-muted/30 p-3 sm:flex sm:justify-center sm:p-6">
-              <LetterheadPreview
-                key={previewKey}
-                ref={previewRef}
-                brand={brand}
-                letter={letter}
-                scale={previewScale}
-                qrUrl={shareLink}
-              />
-            </CardContent>
-          </Card>
+              <SettingsItem value="ai" title="AI assistant">
+                <AiPanel
+                  body={bodyToPlainText(letter.body)}
+                  onApplyBody={(text) => {
+                    setPreviousBody(letter.body);
+                    set("body", plainTextToHtml(text));
+                  }}
+                  onSubject={(s) => set("subject", s)}
+                />
+                <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                  <Button size="sm" variant="secondary" onClick={cleanText} disabled={cleaning}>
+                    <Sparkles className="mr-1 h-3 w-3" />
+                    {cleaning ? "Cleaning…" : "Fix grammar & spelling"}
+                  </Button>
+                  {previousBody !== null && (
+                    <Button size="sm" variant="ghost" onClick={revert}>
+                      <RotateCcw className="mr-1 h-3 w-3" /> Undo AI change
+                    </Button>
+                  )}
+                </div>
+              </SettingsItem>
+
+              <SettingsItem value="colors" title="Colours">
+                <div className="grid gap-2">
+                  <ColorRow
+                    label="Primary"
+                    value={letter.primary_color}
+                    onChange={(v) => set("primary_color", v)}
+                  />
+                  <ColorRow
+                    label="Accent"
+                    value={letter.accent_color}
+                    onChange={(v) => set("accent_color", v)}
+                  />
+                </div>
+                {brandColors && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      {followsBrand
+                        ? brand.logo_url
+                          ? "Matched to your brand logo."
+                          : "Matched to your brand colors."
+                        : "Custom colors for this letter."}
+                    </p>
+                    {!followsBrand && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setLetter((l) => ({ ...l, ...brandColors }))}
+                      >
+                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                        {brand.logo_url ? "Use logo colors" : "Use brand colors"}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </SettingsItem>
+
+              <SettingsItem value="page" title="Page setup">
+                <div className="grid gap-2">
+                  <div>
+                    <Label className="text-xs">Format</Label>
+                    <Select
+                      value={letter.page_format ?? "a4"}
+                      onValueChange={(v) => set("page_format", v as PageFormat)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PAGE_FORMATS.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Orientation</Label>
+                    <Select
+                      value={letter.page_orientation ?? "portrait"}
+                      onValueChange={(v) => set("page_orientation", v as PageOrientation)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="portrait">Portrait</SelectItem>
+                        <SelectItem value="landscape">Landscape</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Export margin: {letter.margin_mm ?? 18} mm</Label>
+                    <Slider
+                      min={0}
+                      max={40}
+                      step={1}
+                      value={[letter.margin_mm ?? 18]}
+                      onValueChange={(v) => set("margin_mm", v[0])}
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={!!letter.show_qr}
+                      onChange={(e) => set("show_qr", e.target.checked)}
+                    />
+                    Show QR code linking to share URL
+                  </label>
+                </div>
+              </SettingsItem>
+
+              <SettingsItem value="share" title="Share link">
+                <div className="space-y-2">
+                  <div>
+                    <Label className="text-xs">Expires (optional)</Label>
+                    <Input
+                      type="datetime-local"
+                      value={shareExpiry}
+                      onChange={(e) => setShareExpiry(e.target.value)}
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={shareAllowDl}
+                      onChange={(e) => setShareAllowDl(e.target.checked)}
+                    />
+                    Allow PDF download
+                  </label>
+                  <Button size="sm" variant="secondary" onClick={generateShare} className="w-full">
+                    <Share2 className="mr-2 h-4 w-4" /> Generate share link
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    {shareLink
+                      ? "Anyone with this link can view the letter. The QR code on the letter opens the same link."
+                      : "Create a share link to let someone view this letter online. The QR code needs one too."}
+                  </p>
+                  {shareLink && (
+                    <Input
+                      readOnly
+                      value={shareLink}
+                      onClick={(e) => (e.target as HTMLInputElement).select()}
+                      className="text-xs"
+                    />
+                  )}
+                </div>
+              </SettingsItem>
+            </Accordion>
+          </div>
         </div>
       </div>
+
+      {/* A read-only copy of the page, unscaled, for PDF and image export. */}
+      <div aria-hidden style={{ position: "fixed", left: -10000, top: 0, pointerEvents: "none" }}>
+        <LetterheadPreview
+          ref={previewRef}
+          brand={brand}
+          letter={letter}
+          scale={1}
+          qrUrl={shareLink}
+        />
+      </div>
+
+      <Dialog open={signatureOpen} onOpenChange={setSignatureOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Signature</DialogTitle>
+            <DialogDescription>
+              Draw your signature or upload an image of it. It appears above your name.
+            </DialogDescription>
+          </DialogHeader>
+          <SignaturePad
+            value={letter.signature_data ?? null}
+            onChange={(v) => set("signature_data", v)}
+          />
+          <div className="flex justify-end">
+            <Button onClick={() => setSignatureOpen(false)}>Done</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function SettingsItem({
+  value,
+  title,
+  children,
+}: {
+  value: string;
+  title: string;
+  children: React.ReactNode;
+}) {
   return (
-    <Card className="glass">
-      <CardContent className="min-w-0 p-3 sm:p-4">
-        <h3 className="mb-3 text-sm font-semibold">{title}</h3>
-        {children}
-      </CardContent>
-    </Card>
+    <AccordionItem value={value} className="border-0 px-4">
+      <AccordionTrigger className="py-3 text-sm font-bold">{title}</AccordionTrigger>
+      <AccordionContent className="min-w-0">{children}</AccordionContent>
+    </AccordionItem>
   );
 }
 

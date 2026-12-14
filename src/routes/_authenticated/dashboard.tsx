@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { onboardingSkipped } from "@/lib/brand-setup";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
@@ -40,6 +41,22 @@ function Dashboard() {
   useEffect(() => {
     if (user) load();
   }, [user]);
+
+  // New users set up their brand first, unless they chose to skip it.
+  useEffect(() => {
+    if (!user || onboardingSkipped(user.id)) return;
+    let cancelled = false;
+    void supabase
+      .from("brands")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .then(({ count, error }) => {
+        if (!cancelled && !error && count === 0) navigate({ to: "/onboarding", replace: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, navigate]);
 
   const folders = useMemo(
     () => ["All", ...Array.from(new Set(rows.map((r) => r.folder).filter(Boolean)))],

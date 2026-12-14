@@ -43,8 +43,19 @@ describe("buildHtmlEmail", () => {
 
   it("keeps line breaks in the body and recipient", () => {
     const html = buildHtmlEmail(brand, letter);
-    expect(html).toContain("Line one<br/>Line two");
+    expect(html).toContain("Line one<br>Line two");
     expect(html).toContain("Jane Doe<br/>Nairobi");
+  });
+
+  it("keeps rich formatting with inline spacing and drops unsafe markup", () => {
+    const html = buildHtmlEmail(brand, {
+      ...letter,
+      body: '<p style="text-align: center"><strong>Bold</strong> <a href="https://x.test">link</a></p><ul><li><p>item</p></li></ul><p><img src=x onerror="alert(1)">ok</p>',
+    });
+    expect(html).toContain('<p style="margin:0 0 1em;text-align: center"><strong>Bold</strong>');
+    expect(html).toContain('<a style="color:#0067ec;" href="https://x.test"');
+    expect(html).toContain('<li style="margin:0 0 0.25em;">item</li>');
+    expect(html).not.toContain("onerror");
   });
 
   it("uses the logo when there is one and the company name otherwise", () => {

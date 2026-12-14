@@ -19,6 +19,7 @@ import { Route as AuthenticatedDashboardRouteImport } from './routes/_authentica
 import { Route as AuthenticatedDocumentEditorRouteImport } from './routes/_authenticated/document-editor'
 import { Route as AuthenticatedDocumentsRouteImport } from './routes/_authenticated/documents'
 import { Route as AuthenticatedEditorRouteImport } from './routes/_authenticated/editor'
+import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthConfirmRouteImport } from './routes/auth/confirm'
 import { Route as ShareTokenRouteImport } from './routes/share.$token'
 import { Route as AuthenticatedDocumentSlugRouteImport } from './routes/_authenticated/document.$slug'
@@ -73,6 +74,11 @@ const AuthenticatedEditorRoute = AuthenticatedEditorRouteImport.update({
   path: '/editor',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthConfirmRoute = AuthConfirmRouteImport.update({
   id: '/auth/confirm',
   path: '/auth/confirm',
@@ -100,6 +106,7 @@ export interface FileRoutesByFullPath {
   '/document-editor': typeof AuthenticatedDocumentEditorRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/editor': typeof AuthenticatedEditorRoute
+  '/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/share/$token': typeof ShareTokenRoute
   '/document/$slug': typeof AuthenticatedDocumentSlugRoute
@@ -114,6 +121,7 @@ export interface FileRoutesByTo {
   '/document-editor': typeof AuthenticatedDocumentEditorRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/editor': typeof AuthenticatedEditorRoute
+  '/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/share/$token': typeof ShareTokenRoute
   '/document/$slug': typeof AuthenticatedDocumentSlugRoute
@@ -130,6 +138,7 @@ export interface FileRoutesById {
   '/_authenticated/document-editor': typeof AuthenticatedDocumentEditorRoute
   '/_authenticated/documents': typeof AuthenticatedDocumentsRoute
   '/_authenticated/editor': typeof AuthenticatedEditorRoute
+  '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/share/$token': typeof ShareTokenRoute
   '/_authenticated/document/$slug': typeof AuthenticatedDocumentSlugRoute
@@ -146,6 +155,7 @@ export interface FileRouteTypes {
     | '/document-editor'
     | '/documents'
     | '/editor'
+    | '/onboarding'
     | '/auth/confirm'
     | '/share/$token'
     | '/document/$slug'
@@ -160,6 +170,7 @@ export interface FileRouteTypes {
     | '/document-editor'
     | '/documents'
     | '/editor'
+    | '/onboarding'
     | '/auth/confirm'
     | '/share/$token'
     | '/document/$slug'
@@ -175,6 +186,7 @@ export interface FileRouteTypes {
     | '/_authenticated/document-editor'
     | '/_authenticated/documents'
     | '/_authenticated/editor'
+    | '/_authenticated/onboarding'
     | '/auth/confirm'
     | '/share/$token'
     | '/_authenticated/document/$slug'
@@ -262,6 +274,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedEditorRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/onboarding': {
+      id: '/_authenticated/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof AuthenticatedOnboardingRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/auth/confirm': {
       id: '/auth/confirm'
       path: '/auth/confirm'
@@ -292,6 +311,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedDocumentEditorRoute: typeof AuthenticatedDocumentEditorRoute
   AuthenticatedDocumentsRoute: typeof AuthenticatedDocumentsRoute
   AuthenticatedEditorRoute: typeof AuthenticatedEditorRoute
+  AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedDocumentSlugRoute: typeof AuthenticatedDocumentSlugRoute
 }
 
@@ -301,6 +321,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedDocumentEditorRoute: AuthenticatedDocumentEditorRoute,
   AuthenticatedDocumentsRoute: AuthenticatedDocumentsRoute,
   AuthenticatedEditorRoute: AuthenticatedEditorRoute,
+  AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedDocumentSlugRoute: AuthenticatedDocumentSlugRoute,
 }
 

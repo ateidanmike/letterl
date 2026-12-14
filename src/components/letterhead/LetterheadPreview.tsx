@@ -1,7 +1,18 @@
-import { forwardRef, useEffect, useState } from "react";
-import { Phone, Mail, Globe } from "lucide-react";
+import { createContext, forwardRef, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Phone, Mail, Globe, PenLine } from "lucide-react";
+import { EditorContent, type Editor } from "@tiptap/react";
 import type { Brand, Letterhead } from "@/lib/letterhead/types";
 import { makeQrDataUrl } from "@/lib/letterhead/qr";
+import { bodyToHtml, isBodyEmpty } from "@/lib/letterhead/rich-text";
+
+/** Present when the page is the editing surface; the templates read it through Body. */
+export type LetterEditing = {
+  editor: Editor | null;
+  onChange: (patch: Partial<Letterhead>) => void;
+  onSignatureClick: () => void;
+};
+
+const EditingContext = createContext<LetterEditing | null>(null);
 
 type Props = {
   brand: Brand;
@@ -10,6 +21,8 @@ type Props = {
   scale?: number;
   /** When provided, a QR pointing to this URL is rendered if letter.show_qr is true. */
   qrUrl?: string | null;
+  /** Turn the page into the editor: fields and body are typed on the letter itself. */
+  editing?: LetterEditing;
 };
 
 // A4 at 96dpi: 794 x 1123 px
@@ -17,7 +30,7 @@ const A4_W = 794;
 const A4_H = 1123;
 
 export const LetterheadPreview = forwardRef<HTMLDivElement, Props>(
-  function LetterheadPreview({ brand, letter, scale = 1, qrUrl }, ref) {
+  function LetterheadPreview({ brand, letter, scale = 1, qrUrl, editing }, ref) {
     const [qrData, setQrData] = useState<string | null>(null);
     useEffect(() => {
       let cancelled = false;
@@ -35,9 +48,11 @@ export const LetterheadPreview = forwardRef<HTMLDivElement, Props>(
           minHeight: A4_H * scale,
         }}
       >
+        <EditingContext.Provider value={editing ?? null}>
         <div
           ref={ref}
-          id="letterhead-page"
+          id={editing ? undefined : "letterhead-page"}
+          className={editing ? "letter-editable" : undefined}
           style={{
             width: A4_W,
             minHeight: A4_H,
@@ -68,12 +83,23 @@ export const LetterheadPreview = forwardRef<HTMLDivElement, Props>(
             </div>
           )}
         </div>
+        </EditingContext.Provider>
       </div>
     );
   },
 );
 
+function formatDate(date: string) {
+  return new Date(date).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
+
 function Body({ letter }: { letter: Letterhead }) {
+  const editing = useContext(EditingContext);
+  if (editing) return <EditableBody letter={letter} editing={editing} />;
   return (
     <div style={{ whiteSpace: "pre-wrap" }}>
       {letter.letter_date && (
@@ -93,11 +119,11 @@ function Body({ letter }: { letter: Letterhead }) {
           Re: {letter.subject}
         </p>
       )}
-      <div style={{ whiteSpace: "pre-wrap" }}>
-        {letter.body || (
-          <span style={{ color: "#94a3b8" }}>Start typing your letter…</span>
-        )}
-      </div>
+      {isBodyEmpty(letter.body) ? (
+        <div style={{ color: "#94a3b8" }}>Start typing your letter…</div>
+      ) : (
+        <div className="letter-rich" dangerouslySetInnerHTML={{ __html: bodyToHtml(letter.body) }} />
+      )}
       {(letter.signature_name || letter.signature_title || letter.signature_data) && (
         <div style={{ marginTop: 40 }}>
           <p style={{ marginBottom: 0 }}>Sincerely,</p>
@@ -123,6 +149,156 @@ function Body({ letter }: { letter: Letterhead }) {
         </div>
       )}
     </div>
+  );
+}
+
+const MUTED = "#94a3b8";
+
+function EditableBody({ letter, editing }: { letter: Letterhead; editing: LetterEditing }) {
+  const { onChange, editor, onSignatureClick } = editing;
+  const dateRef = useRef<HTMLInputElement>(null);
+
+  const openDatePicker = () => {
+    const input = dateRef.current;
+    if (!input) return;
+    try {
+      input.showPicker();
+    } catch {
+      input.focus();
+    }
+  };
+
+  return (
+    <div>
+      <div style={{ marginBottom: 16, position: "relative" }}>
+        <button
+          type="button"
+          className="letter-field"
+          style={{ textAlign: "left", cursor: "pointer", width: "auto" }}
+          onClick={openDatePicker}
+          aria-label="Letter date"
+        >
+          {letter.letter_date ? formatDate(letter.letter_date) : <span style={{ color: MUTED }}>Add date</span>}
+        </button>
+        <input
+          ref={dateRef}
+          type="date"
+          tabIndex={-1}
+          aria-hidden
+          value={letter.letter_date ?? ""}
+          onChange={(e) => onChange({ letter_date: e.target.value || null })}
+          style={{ position: "absolute", left: 0, top: 0, width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
+        />
+      </div>
+      <AutoTextarea
+        value={letter.recipient}
+        onChange={(v) => onChange({ recipient: v })}
+        placeholder={"Recipient name\nCompany\nAddress"}
+        ariaLabel="Recipient"
+        style={{ marginBottom: 16 }}
+      />
+      <div style={{ display: "flex", gap: "0.45em", marginBottom: 16, fontWeight: 600 }}>
+        <span style={{ color: letter.subject ? undefined : MUTED }}>Re:</span>
+        <input
+          className="letter-field"
+          value={letter.subject}
+          onChange={(e) => onChange({ subject: e.target.value })}
+          placeholder="Subject"
+          aria-label="Subject"
+        />
+      </div>
+      {editor ? (
+        <div className="letter-rich">
+          <EditorContent editor={editor} />
+        </div>
+      ) : (
+        <div className="letter-rich" dangerouslySetInnerHTML={{ __html: bodyToHtml(letter.body) }} />
+      )}
+      <div style={{ marginTop: 40 }}>
+        <p style={{ marginBottom: 0 }}>Sincerely,</p>
+        <button
+          type="button"
+          onClick={onSignatureClick}
+          className="letter-field"
+          aria-label={letter.signature_data ? "Change signature" : "Add signature"}
+          style={{ cursor: "pointer", width: "auto", marginTop: 8, marginBottom: -4 }}
+        >
+          {letter.signature_data ? (
+            <img
+              src={letter.signature_data}
+              alt="Signature"
+              style={{ height: 56, maxWidth: 240, objectFit: "contain", objectPosition: "left bottom", display: "block" }}
+            />
+          ) : (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                height: 40,
+                padding: "0 12px",
+                border: `1px dashed ${MUTED}`,
+                borderRadius: 4,
+                color: MUTED,
+                fontSize: "0.9em",
+              }}
+            >
+              <PenLine size={14} /> Add signature
+            </span>
+          )}
+        </button>
+        <input
+          className="letter-field"
+          value={letter.signature_name}
+          onChange={(e) => onChange({ signature_name: e.target.value })}
+          placeholder="Your name"
+          aria-label="Signature name"
+          style={{ marginTop: 4, fontWeight: 600 }}
+        />
+        <input
+          className="letter-field"
+          value={letter.signature_title}
+          onChange={(e) => onChange({ signature_title: e.target.value })}
+          placeholder="Your title"
+          aria-label="Signature title"
+          style={{ color: "#475569" }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function AutoTextarea({
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+  style,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  ariaLabel: string;
+  style?: React.CSSProperties;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      className="letter-field"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      style={style}
+    />
   );
 }
 

@@ -88,6 +88,30 @@ describe("exportDocx", () => {
     }
   });
 
+  it("keeps the body's formatting: bold, italic, colour, lists, links", async () => {
+    await exportDocx(
+      brand,
+      {
+        ...letter,
+        body:
+          '<p style="text-align: center"><strong>Strong</strong> <em>slanted</em> <span style="color: #dc2626">red</span></p>' +
+          "<ul><li><p>bullet item</p></li></ul><ol><li><p>numbered item</p></li></ol>" +
+          '<p><a href="https://example.com">site</a></p>',
+      },
+      "rich",
+    );
+    const { body, files } = await parts();
+    expect(body).toMatch(/<w:b\/>.*Strong/s);
+    expect(body).toMatch(/<w:i\/>.*slanted/s);
+    expect(body).toMatch(/w:color w:val="DC2626".*red/is);
+    expect(body).toContain('w:jc w:val="center"');
+    expect(body).toContain("bullet item");
+    expect(body).toContain("numbered item");
+    expect(body).toContain("<w:numPr>");
+    expect(body).toContain("<w:hyperlink");
+    expect(files).toContain("word/numbering.xml");
+  });
+
   it("puts the company name in the header when there is no logo", async () => {
     await exportDocx(brand, letter, "offer");
     const { header, files } = await parts();

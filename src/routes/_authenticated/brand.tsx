@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { Upload, Wand2 } from "lucide-react";
 import { extractPalette } from "@/lib/letterhead/color-extract";
+import { uploadLogo } from "@/lib/brand-setup";
 
 export const Route = createFileRoute("/_authenticated/brand")({
   component: BrandPage,
@@ -91,20 +92,17 @@ function BrandPage() {
 
   const upload = async (file: File) => {
     if (!user) return;
-    const ext = file.name.split(".").pop() || "png";
-    const path = `${user.id}/logo-${Date.now()}.${ext}`;
-    const { error } = await supabase.storage.from("logos").upload(path, file, { upsert: true });
-    if (error) return toast.error(error.message);
-    setBrand((b) => ({ ...b, logo_path: path }));
-    const { data: signed } = await supabase.storage.from("logos").createSignedUrl(path, 3600);
-    setLogoUrl(signed?.signedUrl ?? null);
-    toast.success("Logo uploaded");
-    if (signed?.signedUrl) {
-      const palette = await extractPalette(signed.signedUrl);
-      if (palette) {
-        setBrand((b) => ({ ...b, primary_color: palette.primary, accent_color: palette.accent }));
-        toast.success("Colors auto-updated from logo");
-      }
+    try {
+      const { path, url, palette } = await uploadLogo(user.id, file);
+      setBrand((b) => ({
+        ...b,
+        logo_path: path,
+        ...(palette ? { primary_color: palette.primary, accent_color: palette.accent } : {}),
+      }));
+      setLogoUrl(url);
+      toast.success(palette ? "Logo uploaded. Colors updated from it." : "Logo uploaded");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Upload failed");
     }
   };
 
@@ -155,7 +153,12 @@ function BrandPage() {
   return (
     <div className="ambient-bg min-h-screen">
       <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-        <h1 className="text-2xl font-bold leading-tight sm:text-3xl">Brand</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-bold leading-tight sm:text-3xl">Brand</h1>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/onboarding">Guided setup</Link>
+          </Button>
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">
           These details appear on every letterhead. You can override colors per letter in the
           editor.

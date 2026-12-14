@@ -8,8 +8,101 @@ import {
   Header,
   Footer,
   BorderStyle,
+  ExternalHyperlink,
+  HeadingLevel,
+  LevelFormat,
+  ShadingType,
 } from "docx";
 import type { Brand, Letterhead } from "./types";
+import { bodyToHtml, htmlToBlocks, type BlockSpec, type TextRunSpec } from "./rich-text";
+
+const NUMBERING_REF = "letter-numbered";
+
+const ALIGN = {
+  left: AlignmentType.LEFT,
+  center: AlignmentType.CENTER,
+  right: AlignmentType.RIGHT,
+  justify: AlignmentType.JUSTIFIED,
+} as const;
+
+const HEADING = {
+  1: HeadingLevel.HEADING_1,
+  2: HeadingLevel.HEADING_2,
+  3: HeadingLevel.HEADING_3,
+} as const;
+
+function runsFor(spec: TextRunSpec[], font: string, sizeHp: number, scale = 1) {
+  const children: (TextRun | ExternalHyperlink)[] = [];
+  for (const r of spec) {
+    if (r.break) {
+      children.push(new TextRun({ break: 1, font, size: sizeHp }));
+      continue;
+    }
+    const run = new TextRun({
+      text: r.text,
+      font,
+      size: Math.round(sizeHp * scale),
+      bold: r.bold,
+      italics: r.italic,
+      underline: r.underline ? {} : undefined,
+      strike: r.strike,
+      color: r.color ? r.color.replace("#", "") : r.link ? "0067EC" : undefined,
+      shading: r.highlight
+        ? { type: ShadingType.CLEAR, color: "auto", fill: r.highlight.replace("#", "") }
+        : undefined,
+    });
+    children.push(r.link ? new ExternalHyperlink({ link: r.link, children: [run] }) : run);
+  }
+  return children.length ? children : [new TextRun({ text: " ", font, size: sizeHp })];
+}
+
+/** Word paragraphs for the letter body, keeping the editor's formatting. */
+export function bodyBlocksToParagraphs(blocks: BlockSpec[], font: string, sizeHp: number) {
+  // Each numbered list restarts at 1, like on the page.
+  let listInstance = 0;
+  let prevOrdered = false;
+  return blocks.map((block) => {
+    const alignment = block.align ? ALIGN[block.align] : undefined;
+    if (block.type === "ordered" && (!prevOrdered || block.index === 1)) listInstance += 1;
+    prevOrdered = block.type === "ordered";
+    if (block.type === "heading") {
+      const level = (block.level ?? 2) as 1 | 2 | 3;
+      return new Paragraph({
+        heading: HEADING[level],
+        alignment,
+        spacing: { before: 120, after: 120 },
+        children: runsFor(
+          block.runs.map((r) => ({ ...r, bold: true })),
+          font,
+          sizeHp,
+          level === 1 ? 1.6 : level === 2 ? 1.35 : 1.15,
+        ),
+      });
+    }
+    if (block.type === "bullet") {
+      return new Paragraph({
+        bullet: { level: 0 },
+        alignment,
+        spacing: { after: 60 },
+        children: runsFor(block.runs, font, sizeHp),
+      });
+    }
+    if (block.type === "ordered") {
+      return new Paragraph({
+        numbering: { reference: NUMBERING_REF, level: 0, instance: listInstance },
+        alignment,
+        spacing: { after: 60 },
+        children: runsFor(block.runs, font, sizeHp),
+      });
+    }
+    return new Paragraph({
+      alignment,
+      spacing: { after: 200 },
+      indent: block.type === "quote" ? { left: 360 } : undefined,
+      children: runsFor(block.runs, font, sizeHp),
+    });
+  });
+}
 
 async function fetchLogoBytes(url: string | null): Promise<Uint8Array | null> {
   if (!url) return null;
@@ -98,14 +191,7 @@ function bodyParagraphs(letter: Letterhead): Paragraph[] {
     );
   }
 
-  (letter.body || "").split("\n").forEach((line) => {
-    out.push(
-      new Paragraph({
-        spacing: { after: 120 },
-        children: [new TextRun({ text: line || " ", font, size: sizeHp })],
-      }),
-    );
-  });
+  out.push(...bodyBlocksToParagraphs(htmlToBlocks(bodyToHtml(letter.body)), font, sizeHp));
 
   const signature = signatureImage(letter.signature_data);
   if (letter.signature_name || letter.signature_title || signature) {
@@ -216,6 +302,22 @@ export async function exportDocx(brand: Brand, letter: Letterhead, filename: str
   ];
 
   const doc = new Document({
+    numbering: {
+      config: [
+        {
+          reference: NUMBERING_REF,
+          levels: [
+            {
+              level: 0,
+              format: LevelFormat.DECIMAL,
+              text: "%1.",
+              alignment: AlignmentType.START,
+              style: { paragraph: { indent: { left: 720, hanging: 360 } } },
+            },
+          ],
+        },
+      ],
+    },
     styles: {
       default: {
         document: { run: { font: letter.font_family, size: letter.font_size * 2 } },

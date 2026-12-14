@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -124,5 +124,42 @@ describe("LetterheadPreview", () => {
     expect(page!.id).toBe("letterhead-page");
     expect(page!.style.transform).toBe("scale(0.5)");
     expect(page!.style.width).toBe("794px");
+  });
+
+  it("renders a rich body with its formatting and without unsafe markup", () => {
+    const { container } = render(
+      <LetterheadPreview
+        brand={brand}
+        letter={{
+          ...letter,
+          body: '<p><strong>Bold words</strong> here</p><ul><li><p>point</p></li></ul><p><img src=x onerror="alert(1)">x</p>',
+        }}
+      />,
+    );
+    expect(screen.getByText("Bold words").tagName).toBe("STRONG");
+    expect(container.querySelector(".letter-rich li")?.textContent).toBe("point");
+    expect(container.querySelector("[onerror]")).toBeNull();
+  });
+
+  it("lets the letter be typed on the page when editing", () => {
+    const onChange = vi.fn();
+    const onSignatureClick = vi.fn();
+    render(
+      <LetterheadPreview
+        brand={brand}
+        letter={{ ...letter, signature_data: null }}
+        editing={{ editor: null, onChange, onSignatureClick }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "New subject" } });
+    expect(onChange).toHaveBeenCalledWith({ subject: "New subject" });
+    fireEvent.change(screen.getByLabelText("Recipient"), { target: { value: "Ann\nNairobi" } });
+    expect(onChange).toHaveBeenCalledWith({ recipient: "Ann\nNairobi" });
+    fireEvent.change(screen.getByLabelText("Signature name"), { target: { value: "Ann" } });
+    expect(onChange).toHaveBeenCalledWith({ signature_name: "Ann" });
+    fireEvent.click(screen.getByLabelText("Add signature"));
+    expect(onSignatureClick).toHaveBeenCalled();
+    // The editing page is not the export node.
+    expect(document.getElementById("letterhead-page")).toBeNull();
   });
 });
