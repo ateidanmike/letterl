@@ -31,12 +31,16 @@ export type OutgoingEmail =
 /** The app page that finishes a link from an email (see src/routes/auth/confirm.tsx). */
 export function confirmUrl(data: EmailData, tokenHash: string, type: string, next?: string) {
   const fallback = `${(data.site_url || "https://zuridoc.com").replace(/\/$/, "")}/auth/confirm`;
-  let url: URL;
+  let base: URL;
   try {
-    url = new URL(data.redirect_to || fallback);
+    base = new URL(data.redirect_to || fallback);
   } catch {
-    url = new URL(fallback);
+    base = new URL(fallback);
   }
+  // Supabase replaces a redirect that isn't on its allow list with the bare
+  // Site URL, which would land the user on the homepage. Only the confirm page
+  // can finish the link, so always send them there on the same site.
+  const url = new URL("/auth/confirm", base.origin);
   url.searchParams.set("token_hash", tokenHash);
   url.searchParams.set("type", type);
   if (next) url.searchParams.set("next", next);
