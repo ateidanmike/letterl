@@ -69,6 +69,7 @@ const DOCUMENT_ASSETS_KEY = "__document_assets";
 
 const TYPE_ICON: Record<DocType, typeof FileText> = {
   invoice: FileText,
+  proforma: FileText,
   receipt: Receipt,
   quotation: FileSpreadsheet,
   delivery_note: Truck,
@@ -580,7 +581,7 @@ function DocumentsPage() {
               </Button>
             ) : null}
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {DOC_TYPES.map((t) => {
               const Icon = TYPE_ICON[t.id];
               return (
@@ -608,7 +609,7 @@ function DocumentsPage() {
             <p className="text-xs text-muted-foreground">
               Priced in KES with 16% VAT, KRA PIN and M-Pesa payment details.
             </p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {KENYA_DOC_STARTERS.map((starter) => {
                 const Icon = TYPE_ICON[starter.doc_type];
                 return (
@@ -794,7 +795,7 @@ function DocumentsPage() {
                           ))}
                         </SelectContent>
                       </Select>
-                      {r.doc_type === "invoice" && (
+                      {(r.doc_type === "invoice" || r.doc_type === "proforma") && (
                         <Button
                           variant="outline"
                           size="sm"

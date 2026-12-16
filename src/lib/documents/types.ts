@@ -1,4 +1,4 @@
-export type DocType = "invoice" | "receipt" | "quotation" | "delivery_note";
+export type DocType = "invoice" | "proforma" | "receipt" | "quotation" | "delivery_note";
 export type DocumentStatus = "draft" | "sent" | "paid" | "partial" | "archived";
 
 export const DOCUMENT_STATUSES: { id: DocumentStatus; name: string }[] = [
@@ -11,6 +11,7 @@ export const DOCUMENT_STATUSES: { id: DocumentStatus; name: string }[] = [
 
 export const DOC_TYPES: { id: DocType; name: string; label: string; description: string }[] = [
   { id: "invoice", name: "Invoice", label: "INVOICE", description: "Bill clients for products or services" },
+  { id: "proforma", name: "Proforma Invoice", label: "PROFORMA INVOICE", description: "Bill in advance, before goods or services are supplied" },
   { id: "receipt", name: "Receipt", label: "RECEIPT", description: "Confirm payments received" },
   { id: "quotation", name: "Quotation", label: "QUOTATION", description: "Send price estimates and proposals" },
   { id: "delivery_note", name: "Delivery Note", label: "DELIVERY NOTE", description: "Confirm goods shipped or delivered" },
@@ -143,6 +144,11 @@ export function formatDocDate(isoDate: string, doc: Pick<BusinessDoc, "currency"
 
 export function taxLabel(doc: Pick<BusinessDoc, "currency" | "tax_rate">) {
   return `${isKenyanDoc(doc) ? "VAT" : "Tax"} (${doc.tax_rate}%)`;
+}
+
+/** Documents that ask the customer to pay, and so show a due date and payment details. */
+export function asksForPayment(docType: DocType) {
+  return docType === "invoice" || docType === "proforma" || docType === "quotation";
 }
 
 /** Lines for the "How to pay" box; empty when no payment details are set. */

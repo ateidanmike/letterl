@@ -10,12 +10,22 @@ import { calcTotals, formatDocDate, paymentLines, taxLabel } from "./types";
 const starter = (id: string) => KENYA_DOC_STARTERS.find((s) => s.id === id)!;
 
 describe("Kenyan document starters", () => {
-  it("covers invoices, quotations and receipts", () => {
-    expect(KENYA_DOC_STARTERS.map((s) => s.doc_type).sort()).toEqual([
+  it("covers every document type, with unique ids", () => {
+    const types = new Set(KENYA_DOC_STARTERS.map((s) => s.doc_type));
+    expect([...types].sort()).toEqual([
+      "delivery_note",
       "invoice",
+      "proforma",
       "quotation",
       "receipt",
     ]);
+    const ids = KENYA_DOC_STARTERS.map((s) => s.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("does not add VAT to VAT-exempt rent and school fees", () => {
+    expect(kenyaStarterRow(starter("ke-rent-invoice"), "2026-12-14").tax_rate).toBe(0);
+    expect(kenyaStarterRow(starter("ke-school-fees-invoice"), "2026-12-14").tax_rate).toBe(0);
   });
 
   it("prices an invoice in KES with 16% VAT and a due date 30 days out", () => {

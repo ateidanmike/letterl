@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KENYA_LETTER_STARTERS } from "./kenya-letter-templates";
+import { KENYA_LETTER_STARTERS, LETTER_STARTER_CATEGORIES } from "./kenya-letter-templates";
 import { bodyToHtml, isHtmlBody } from "./rich-text";
 
 describe("Kenyan letter starters", () => {
@@ -10,6 +10,12 @@ describe("Kenyan letter starters", () => {
       KENYA_LETTER_STARTERS.filter((s) => s.category === "School").length,
     ).toBeGreaterThanOrEqual(3);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("has letters in every category", () => {
+    for (const category of LETTER_STARTER_CATEGORIES) {
+      expect(KENYA_LETTER_STARTERS.some((s) => s.category === category)).toBe(true);
+    }
   });
 
   it.each(KENYA_LETTER_STARTERS.map((s) => [s.id, s] as const))(

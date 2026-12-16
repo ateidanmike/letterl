@@ -4,6 +4,7 @@ import {
   calcTotals,
   formatDocDate,
   formatMoney,
+  asksForPayment,
   paymentLines,
   taxLabel,
   type BusinessDoc,
@@ -101,7 +102,11 @@ function SellerPin({ doc, color = "#64748b" }: { doc: BusinessDoc; color?: strin
 
 function DateLines({ doc }: { doc: BusinessDoc }) {
   const dueLabel =
-    doc.doc_type === "invoice" ? "Due:" : doc.doc_type === "quotation" ? "Valid until:" : null;
+    doc.doc_type === "quotation"
+      ? "Valid until:"
+      : doc.doc_type === "invoice" || doc.doc_type === "proforma"
+        ? "Due:"
+        : null;
   return (
     <>
       {doc.issue_date && <div><b>Date:</b> {formatDocDate(doc.issue_date, doc)}</div>}
@@ -200,7 +205,7 @@ function Footer({ doc }: { doc: BusinessDoc }) {
   const showSignature = doc.signature_name || doc.signature_data || showStamp;
   const showAssets = showSignature || qrData;
   const payment =
-    doc.doc_type === "invoice" || doc.doc_type === "quotation" ? paymentLines(doc) : [];
+    asksForPayment(doc.doc_type) ? paymentLines(doc) : [];
 
   return (
     <div style={{ marginTop: 28, fontSize: 10.5, color: "#475569" }}>

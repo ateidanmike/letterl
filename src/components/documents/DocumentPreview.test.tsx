@@ -33,6 +33,13 @@ describe("DocumentPreview for Kenyan documents", () => {
     expect(screen.getByText("13 Jan 2027")).toBeTruthy();
   });
 
+  it("titles a proforma invoice and asks for payment by its due date", () => {
+    render(<DocumentPreview doc={kenyanDoc("ke-proforma")} />);
+    expect(screen.getByText("PROFORMA INVOICE")).toBeTruthy();
+    expect(screen.getByText("Due:")).toBeTruthy();
+    expect(screen.getByText("How to pay")).toBeTruthy();
+  });
+
   it("does not ask for payment on a receipt", () => {
     render(<DocumentPreview doc={kenyanDoc("ke-receipt")} />);
     expect(screen.queryByText("How to pay")).toBeNull();

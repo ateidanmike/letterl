@@ -24,6 +24,7 @@ import {
   DOCUMENT_STATUSES,
   DEFAULT_DOC,
   CURRENCIES,
+  asksForPayment,
   type BusinessDoc,
   type DocType,
   type DocumentStatus,
@@ -785,7 +786,7 @@ export function BusinessDocumentEditor({ documentId }: { documentId?: string }) 
                 }
               />
             </Field>
-            {doc.doc_type === "invoice" || doc.doc_type === "quotation" ? (
+            {asksForPayment(doc.doc_type) ? (
               <div className="space-y-2">
                 <Label className="text-xs">How customers pay you (shown on the document)</Label>
                 <div className="grid gap-2 sm:grid-cols-2">

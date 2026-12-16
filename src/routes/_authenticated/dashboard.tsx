@@ -9,7 +9,12 @@ import { useAuth } from "@/lib/auth-context";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { onboardingSkipped } from "@/lib/brand-setup";
-import { KENYA_LETTER_STARTERS, type LetterStarter } from "@/lib/letterhead/kenya-letter-templates";
+import {
+  KENYA_LETTER_STARTERS,
+  LETTER_STARTER_CATEGORIES,
+  type LetterStarter,
+  type LetterStarterCategory,
+} from "@/lib/letterhead/kenya-letter-templates";
 
 function todayIso() {
   const now = new Date();
@@ -34,6 +39,7 @@ function Dashboard() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [starterCategory, setStarterCategory] = useState<LetterStarterCategory>("HR");
 
   const load = async () => {
     const { data, error } = await supabase
@@ -168,8 +174,19 @@ function Dashboard() {
           <p className="text-xs text-muted-foreground">
             Start from a finished letter and replace the [bracketed] details.
           </p>
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+            {LETTER_STARTER_CATEGORIES.map((category) => (
+              <button
+                key={category}
+                onClick={() => setStarterCategory(category)}
+                className={`min-h-9 shrink-0 border-2 border-[var(--nb-ink)] px-4 py-1 text-xs font-bold transition ${starterCategory === category ? "bg-secondary text-secondary-foreground shadow-[3px_3px_0_0_var(--nb-ink)]" : "bg-card hover:bg-accent hover:text-accent-foreground"}`}
+              >
+                {category} ({KENYA_LETTER_STARTERS.filter((s) => s.category === category).length})
+              </button>
+            ))}
+          </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {KENYA_LETTER_STARTERS.map((starter) => (
+            {KENYA_LETTER_STARTERS.filter((s) => s.category === starterCategory).map((starter) => (
               <button
                 key={starter.id}
                 onClick={() => create(starter)}
