@@ -670,25 +670,30 @@ function Editor() {
                       ))}
                     </div>
                   </div>
-                  <div>
-                    <Label className="text-xs">Layout</Label>
-                    <div className="mt-1 grid grid-cols-2 gap-2">
-                      {TEMPLATES.map((t) => (
-                        <button
-                          key={t.id}
-                          onClick={() => set("template", t.id)}
-                          title={t.description}
-                          className={`rounded-md border p-2 text-left text-xs transition ${
-                            letter.template === t.id
-                              ? "border-primary bg-primary/5 ring-1 ring-primary"
-                              : "hover:border-foreground/30"
-                          }`}
-                        >
-                          <div className="font-semibold">{t.name}</div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                </div>
+              </SettingsItem>
+
+              <SettingsItem
+                value="layout"
+                title="Layout"
+                hint={TEMPLATES.find((t) => t.id === letter.template)?.name}
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  {TEMPLATES.map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => set("template", t.id)}
+                      title={t.description}
+                      aria-pressed={letter.template === t.id}
+                      className={`rounded-md border p-2 text-left text-xs transition ${
+                        letter.template === t.id
+                          ? "border-primary bg-primary/5 ring-1 ring-primary"
+                          : "hover:border-foreground/30"
+                      }`}
+                    >
+                      <div className="font-semibold">{t.name}</div>
+                    </button>
+                  ))}
                 </div>
               </SettingsItem>
 
@@ -882,15 +887,25 @@ function Editor() {
 function SettingsItem({
   value,
   title,
+  hint,
   children,
 }: {
   value: string;
   title: string;
+  /** Shown beside the title, e.g. the current choice, so it is visible while closed. */
+  hint?: string;
   children: React.ReactNode;
 }) {
   return (
     <AccordionItem value={value} className="border-0 px-4">
-      <AccordionTrigger className="py-3 text-sm font-bold">{title}</AccordionTrigger>
+      <AccordionTrigger className="py-3 text-sm font-bold">
+        <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2 pr-2">
+          <span>{title}</span>
+          {hint ? (
+            <span className="truncate text-xs font-normal text-muted-foreground">{hint}</span>
+          ) : null}
+        </span>
+      </AccordionTrigger>
       <AccordionContent className="min-w-0">{children}</AccordionContent>
     </AccordionItem>
   );
