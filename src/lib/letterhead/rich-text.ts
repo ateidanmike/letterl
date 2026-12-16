@@ -175,6 +175,18 @@ export function bodyToPlainText(body: string | null | undefined): string {
     .replace(/\n\n(?=(• |\d+\. ))/g, "\n");
 }
 
+const CLOSING_LINE =
+  /^(yours\s+(sincerely|faithfully|truly)|sincerely|regards|kind regards|best regards|warm regards|yours)[,.]?$/i;
+
+/** True when the body already ends with a sign-off such as "Yours faithfully,". */
+export function bodyEndsWithClosing(body: string | null | undefined): boolean {
+  const lines = bodyToPlainText(body)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return CLOSING_LINE.test(lines[lines.length - 1] ?? "");
+}
+
 export type TextRunSpec = {
   text: string;
   bold?: boolean;

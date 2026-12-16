@@ -126,3 +126,13 @@ describe("sanitizeHtml whitespace", () => {
     );
   });
 });
+
+describe("bodyEndsWithClosing", () => {
+  it("spots a sign-off at the end of the body", async () => {
+    const { bodyEndsWithClosing } = await import("./rich-text");
+    expect(bodyEndsWithClosing("<p>Thanks.</p><p>Yours faithfully,</p>")).toBe(true);
+    expect(bodyEndsWithClosing("Thanks.\n\nKind regards")).toBe(true);
+    expect(bodyEndsWithClosing("<p>Yours faithfully, we will pay.</p>")).toBe(false);
+    expect(bodyEndsWithClosing("")).toBe(false);
+  });
+});

@@ -42,13 +42,28 @@ export type LineItem = {
   price: number;
 };
 
-export type DocTemplateId = "modern" | "classic" | "minimal" | "bold" | "delivery_simple";
+export type DocTemplateId =
+  | "modern"
+  | "classic"
+  | "minimal"
+  | "bold"
+  | "sidebar"
+  | "label_band"
+  | "mono"
+  | "vertical"
+  | "geometric"
+  | "delivery_simple";
 
 export const DOC_TEMPLATES: { id: DocTemplateId; name: string }[] = [
   { id: "modern", name: "Modern" },
   { id: "classic", name: "Classic" },
   { id: "minimal", name: "Minimal" },
   { id: "bold", name: "Bold" },
+  { id: "sidebar", name: "Sidebar" },
+  { id: "label_band", name: "Label & Band" },
+  { id: "mono", name: "Monochrome" },
+  { id: "vertical", name: "Vertical Tab" },
+  { id: "geometric", name: "Geometric" },
   { id: "delivery_simple", name: "Delivery Note" },
 ];
 

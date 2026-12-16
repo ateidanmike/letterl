@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { DocumentPreview } from "./DocumentPreview";
-import { DEFAULT_DOC, type BusinessDoc } from "@/lib/documents/types";
+import { DEFAULT_DOC, DOC_TEMPLATES, type BusinessDoc } from "@/lib/documents/types";
 import { KENYA_DOC_STARTERS, kenyaStarterRow } from "@/lib/documents/kenya-templates";
 
 function kenyanDoc(id: string, overrides: Partial<BusinessDoc> = {}): BusinessDoc {
@@ -16,7 +16,7 @@ function kenyanDoc(id: string, overrides: Partial<BusinessDoc> = {}): BusinessDo
 describe("DocumentPreview for Kenyan documents", () => {
   afterEach(cleanup);
 
-  it.each(["modern", "classic", "minimal", "bold"] as const)(
+  it.each(DOC_TEMPLATES.map((t) => t.id).filter((id) => id !== "delivery_simple"))(
     "shows the KRA PIN, VAT and M-Pesa details on the %s template",
     (template) => {
       render(<DocumentPreview doc={kenyanDoc("ke-invoice", { template })} />);

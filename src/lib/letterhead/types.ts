@@ -6,7 +6,16 @@ export type TemplateId =
   | "corporate"
   | "legal"
   | "executive"
-  | "monogram";
+  | "monogram"
+  | "corner-frame"
+  | "tab-stripes"
+  | "wave"
+  | "mosaic"
+  | "pill"
+  | "angled-band"
+  | "side-ribbon"
+  | "slant-frame"
+  | "pattern-band";
 
 export type Brand = {
   company_name: string;
@@ -78,6 +87,15 @@ export const TEMPLATES: { id: TemplateId; name: string; description: string }[] 
   { id: "legal", name: "Legal", description: "Serif heading, double rule, formal layout" },
   { id: "executive", name: "Executive", description: "Top monoline rule, refined contact strip" },
   { id: "monogram", name: "Monogram", description: "Initials disc + clean stationery feel" },
+  { id: "wave", name: "Wave", description: "Flowing wave shapes in two corners" },
+  { id: "corner-frame", name: "Corner Frame", description: "Rounded brackets framing all four corners" },
+  { id: "tab-stripes", name: "Tab & Stripes", description: "Top tab with a striped footer band" },
+  { id: "mosaic", name: "Mosaic", description: "Geometric triangles and a zigzag footer" },
+  { id: "pill", name: "Pill Footer", description: "Rounded two-tone contact footer" },
+  { id: "angled-band", name: "Angled Band", description: "Large initial watermark, angled footer" },
+  { id: "side-ribbon", name: "Side Ribbon", description: "Vertical ribbon line with diamond marks" },
+  { id: "slant-frame", name: "Slant Frame", description: "Side bar with slanted corner stripes" },
+  { id: "pattern-band", name: "Pattern Band", description: "Patterned header band beside your logo" },
 ];
 
 export const FONTS = [
