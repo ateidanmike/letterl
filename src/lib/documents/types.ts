@@ -1,4 +1,4 @@
-export type DocType = "invoice" | "receipt" | "quotation" | "delivery_note";
+export type DocType = "invoice" | "proforma" | "receipt" | "quotation" | "delivery_note";
 export type DocumentStatus = "draft" | "sent" | "paid" | "partial" | "archived";
 
 export const DOCUMENT_STATUSES: { id: DocumentStatus; name: string }[] = [
@@ -11,6 +11,7 @@ export const DOCUMENT_STATUSES: { id: DocumentStatus; name: string }[] = [
 
 export const DOC_TYPES: { id: DocType; name: string; label: string; description: string }[] = [
   { id: "invoice", name: "Invoice", label: "INVOICE", description: "Bill clients for products or services" },
+  { id: "proforma", name: "Proforma Invoice", label: "PROFORMA INVOICE", description: "Bill in advance, before goods or services are supplied" },
   { id: "receipt", name: "Receipt", label: "RECEIPT", description: "Confirm payments received" },
   { id: "quotation", name: "Quotation", label: "QUOTATION", description: "Send price estimates and proposals" },
   { id: "delivery_note", name: "Delivery Note", label: "DELIVERY NOTE", description: "Confirm goods shipped or delivered" },
@@ -22,6 +23,16 @@ export type Party = {
   email: string;
   phone: string;
   website?: string;
+  /** KRA PIN, e.g. P051234567X. */
+  kra_pin?: string;
+  /** Seller's M-Pesa paybill number. */
+  mpesa_paybill?: string;
+  /** Paybill account number; left empty, customers use the document number. */
+  mpesa_account?: string;
+  /** Seller's M-Pesa Buy Goods till number. */
+  mpesa_till?: string;
+  /** Bank name, branch and account, free text. */
+  bank_details?: string;
 };
 
 export type LineItem = {
@@ -31,13 +42,28 @@ export type LineItem = {
   price: number;
 };
 
-export type DocTemplateId = "modern" | "classic" | "minimal" | "bold" | "delivery_simple";
+export type DocTemplateId =
+  | "modern"
+  | "classic"
+  | "minimal"
+  | "bold"
+  | "sidebar"
+  | "label_band"
+  | "mono"
+  | "vertical"
+  | "geometric"
+  | "delivery_simple";
 
 export const DOC_TEMPLATES: { id: DocTemplateId; name: string }[] = [
   { id: "modern", name: "Modern" },
   { id: "classic", name: "Classic" },
   { id: "minimal", name: "Minimal" },
   { id: "bold", name: "Bold" },
+  { id: "sidebar", name: "Sidebar" },
+  { id: "label_band", name: "Label & Band" },
+  { id: "mono", name: "Monochrome" },
+  { id: "vertical", name: "Vertical Tab" },
+  { id: "geometric", name: "Geometric" },
   { id: "delivery_simple", name: "Delivery Note" },
 ];
 
@@ -114,3 +140,41 @@ export function formatMoney(n: number, currency = "USD") {
 }
 
 export const CURRENCIES = ["USD", "EUR", "GBP", "KES", "NGN", "ZAR", "INR", "CAD", "AUD", "JPY"];
+
+/** Kenyan documents (priced in KES) show dates as "14 Dec 2026" and tax as VAT. */
+export function isKenyanDoc(doc: Pick<BusinessDoc, "currency">) {
+  return doc.currency === "KES";
+}
+
+/** A stored YYYY-MM-DD date as shown on the document. */
+export function formatDocDate(isoDate: string, doc: Pick<BusinessDoc, "currency">) {
+  if (!isKenyanDoc(doc)) return isoDate;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return isoDate;
+  const [, y, m, d] = match;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const month = months[Number(m) - 1];
+  return month ? `${Number(d)} ${month} ${y}` : isoDate;
+}
+
+export function taxLabel(doc: Pick<BusinessDoc, "currency" | "tax_rate">) {
+  return `${isKenyanDoc(doc) ? "VAT" : "Tax"} (${doc.tax_rate}%)`;
+}
+
+/** Documents that ask the customer to pay, and so show a due date and payment details. */
+export function asksForPayment(docType: DocType) {
+  return docType === "invoice" || docType === "proforma" || docType === "quotation";
+}
+
+/** Lines for the "How to pay" box; empty when no payment details are set. */
+export function paymentLines(doc: Pick<BusinessDoc, "from_party" | "doc_number">): string[] {
+  const p = doc.from_party;
+  const lines: string[] = [];
+  if (p.mpesa_paybill?.trim()) {
+    const account = p.mpesa_account?.trim() || doc.doc_number;
+    lines.push(`M-Pesa Paybill: ${p.mpesa_paybill.trim()}, Account: ${account}`);
+  }
+  if (p.mpesa_till?.trim()) lines.push(`M-Pesa Buy Goods Till: ${p.mpesa_till.trim()}`);
+  if (p.bank_details?.trim()) lines.push(`Bank: ${p.bank_details.trim()}`);
+  return lines;
+}

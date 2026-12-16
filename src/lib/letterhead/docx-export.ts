@@ -14,7 +14,13 @@ import {
   ShadingType,
 } from "docx";
 import type { Brand, Letterhead } from "./types";
-import { bodyToHtml, htmlToBlocks, type BlockSpec, type TextRunSpec } from "./rich-text";
+import {
+  bodyEndsWithClosing,
+  bodyToHtml,
+  htmlToBlocks,
+  type BlockSpec,
+  type TextRunSpec,
+} from "./rich-text";
 
 const NUMBERING_REF = "letter-numbered";
 
@@ -196,11 +202,13 @@ function bodyParagraphs(letter: Letterhead): Paragraph[] {
   const signature = signatureImage(letter.signature_data);
   if (letter.signature_name || letter.signature_title || signature) {
     out.push(new Paragraph({ children: [new TextRun(" ")] }));
-    out.push(
-      new Paragraph({
-        children: [new TextRun({ text: "Sincerely,", font, size: sizeHp })],
-      }),
-    );
+    if (!bodyEndsWithClosing(letter.body)) {
+      out.push(
+        new Paragraph({
+          children: [new TextRun({ text: "Sincerely,", font, size: sizeHp })],
+        }),
+      );
+    }
     if (signature) {
       out.push(
         new Paragraph({

@@ -3,7 +3,8 @@ import { Phone, Mail, Globe, PenLine } from "lucide-react";
 import { EditorContent, type Editor } from "@tiptap/react";
 import type { Brand, Letterhead } from "@/lib/letterhead/types";
 import { makeQrDataUrl } from "@/lib/letterhead/qr";
-import { bodyToHtml, isBodyEmpty } from "@/lib/letterhead/rich-text";
+import { bodyEndsWithClosing, bodyToHtml, isBodyEmpty } from "@/lib/letterhead/rich-text";
+import { DESIGN_TEMPLATES, type DesignTemplateId } from "./DesignTemplates";
 
 /** Present when the page is the editing surface; the templates read it through Body. */
 export type LetterEditing = {
@@ -76,6 +77,9 @@ export const LetterheadPreview = forwardRef<HTMLDivElement, Props>(
           {letter.template === "legal" && <LegalTemplate brand={brand} letter={letter} />}
           {letter.template === "executive" && <ExecutiveTemplate brand={brand} letter={letter} />}
           {letter.template === "monogram" && <MonogramTemplate brand={brand} letter={letter} />}
+          {letter.template in DESIGN_TEMPLATES && (
+            <DesignTemplate id={letter.template as DesignTemplateId} brand={brand} letter={letter} />
+          )}
           {brand.watermark_text && <Watermark text={brand.watermark_text} />}
           {qrData && (
             <div style={{ position: "absolute", bottom: 16, right: 16, background: "white", padding: 4, border: "1px solid #e2e8f0", borderRadius: 4, zIndex: 2 }}>
@@ -88,6 +92,23 @@ export const LetterheadPreview = forwardRef<HTMLDivElement, Props>(
     );
   },
 );
+
+function DesignTemplate({
+  id,
+  brand,
+  letter,
+}: {
+  id: DesignTemplateId;
+  brand: Brand;
+  letter: Letterhead;
+}) {
+  const Design = DESIGN_TEMPLATES[id];
+  return (
+    <Design brand={brand} letter={letter}>
+      <Body letter={letter} />
+    </Design>
+  );
+}
 
 function formatDate(date: string) {
   return new Date(date).toLocaleDateString(undefined, {
@@ -126,7 +147,7 @@ function Body({ letter }: { letter: Letterhead }) {
       )}
       {(letter.signature_name || letter.signature_title || letter.signature_data) && (
         <div style={{ marginTop: 40 }}>
-          <p style={{ marginBottom: 0 }}>Sincerely,</p>
+          {!bodyEndsWithClosing(letter.body) && <p style={{ marginBottom: 0 }}>Sincerely,</p>}
           {letter.signature_data ? (
             <img
               src={letter.signature_data}
@@ -215,7 +236,7 @@ function EditableBody({ letter, editing }: { letter: Letterhead; editing: Letter
         <div className="letter-rich" dangerouslySetInnerHTML={{ __html: bodyToHtml(letter.body) }} />
       )}
       <div style={{ marginTop: 40 }}>
-        <p style={{ marginBottom: 0 }}>Sincerely,</p>
+        {!bodyEndsWithClosing(letter.body) && <p style={{ marginBottom: 0 }}>Sincerely,</p>}
         <button
           type="button"
           onClick={onSignatureClick}

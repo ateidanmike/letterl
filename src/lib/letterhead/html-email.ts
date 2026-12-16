@@ -1,5 +1,5 @@
 import type { Brand, Letterhead } from "./types";
-import { bodyToHtml } from "./rich-text";
+import { bodyEndsWithClosing, bodyToHtml } from "./rich-text";
 
 /** Email clients ignore stylesheets, so the body's spacing goes inline. */
 const EMAIL_TAG_STYLES: Record<string, string> = {
@@ -81,7 +81,7 @@ export function buildHtmlEmail(brand: Brand, letter: Letterhead) {
             letter.signature_name || letter.signature_title || signature
               ? `
             <div style="margin-top:36px;">
-              <p style="margin:0;">Sincerely,</p>
+              ${bodyEndsWithClosing(letter.body) ? "" : '<p style="margin:0;">Sincerely,</p>'}
               ${signature || '<div style="height:32px;"></div>'}
               <p style="margin:0;font-weight:600;">${esc(letter.signature_name)}</p>
               <p style="margin:0;color:#475569;">${esc(letter.signature_title)}</p>

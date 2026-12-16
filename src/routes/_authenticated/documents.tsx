@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -39,6 +40,12 @@ import {
   type LineItem,
   type Party,
 } from "@/lib/documents/types";
+import {
+  KENYA_DOC_STARTERS,
+  kenyaStarterRow,
+  pickKenyaSellerFields,
+  type KenyaDocStarter,
+} from "@/lib/documents/kenya-templates";
 import { DocumentPreview } from "@/components/documents/DocumentPreview";
 import { documentSlug } from "@/lib/documents/slug";
 import { exportPdf } from "@/lib/letterhead/pdf-export";
@@ -62,6 +69,7 @@ const DOCUMENT_ASSETS_KEY = "__document_assets";
 
 const TYPE_ICON: Record<DocType, typeof FileText> = {
   invoice: FileText,
+  proforma: FileText,
   receipt: Receipt,
   quotation: FileSpreadsheet,
   delivery_note: Truck,
@@ -77,6 +85,11 @@ function localDateKey(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}${month}${day}`;
+}
+
+function localIsoDate(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 async function nextDocumentNumber(userId: string) {
@@ -230,11 +243,30 @@ function DocumentsPage() {
       });
   }, [downloadDoc]);
 
-  const create = async (doc_type: DocType) => {
+  const create = async (doc_type: DocType, starter?: KenyaDocStarter) => {
     const meta = DOC_TYPES.find((t) => t.id === doc_type)!;
     let docNumber = DEFAULT_DOC.doc_number;
+    let starterFields = {};
     try {
       docNumber = await nextDocumentNumber(user!.id);
+      if (starter) {
+        // Reuse the KRA PIN and payment details from the user's latest document.
+        const { data: recent } = await supabase
+          .from("business_documents")
+          .select("from_party")
+          .eq("user_id", user!.id)
+          .order("updated_at", { ascending: false })
+          .limit(20);
+        const previous = (recent ?? [])
+          .map((row) => pickKenyaSellerFields(row.from_party))
+          .find((fields) => Object.keys(fields).length > 0);
+        const row = kenyaStarterRow(starter, localIsoDate(new Date()), previous);
+        starterFields = {
+          ...row,
+          items: row.items as unknown as Json,
+          from_party: row.from_party as unknown as Json,
+        };
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not generate document number");
       return;
@@ -242,7 +274,13 @@ function DocumentsPage() {
 
     const { data, error } = await supabase
       .from("business_documents")
-      .insert({ user_id: user!.id, doc_type, title: `New ${meta.name}`, doc_number: docNumber })
+      .insert({
+        user_id: user!.id,
+        doc_type,
+        title: `New ${meta.name}`,
+        doc_number: docNumber,
+        ...starterFields,
+      })
       .select("id,title,doc_number")
       .single();
     if (error) return toast.error(error.message);
@@ -543,7 +581,7 @@ function DocumentsPage() {
               </Button>
             ) : null}
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {DOC_TYPES.map((t) => {
               const Icon = TYPE_ICON[t.id];
               return (
@@ -565,6 +603,35 @@ function DocumentsPage() {
                 </button>
               );
             })}
+          </div>
+          <div className="mt-5">
+            <h2 className="text-sm font-bold">Ready-made for Kenyan businesses</h2>
+            <p className="text-xs text-muted-foreground">
+              Priced in KES with 16% VAT, KRA PIN and M-Pesa payment details.
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {KENYA_DOC_STARTERS.map((starter) => {
+                const Icon = TYPE_ICON[starter.doc_type];
+                return (
+                  <button
+                    key={starter.id}
+                    onClick={() => create(starter.doc_type, starter)}
+                    className="group flex flex-col items-start gap-2 rounded-xl glass-subtle p-4 text-left transition hover:-translate-y-0.5 hover:glass"
+                  >
+                    <div className="flex h-9 w-9 items-center justify-center border-2 border-[var(--nb-ink)] bg-secondary text-secondary-foreground">
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <div className="font-semibold">{starter.name}</div>
+                      <div className="text-xs text-muted-foreground">{starter.description}</div>
+                    </div>
+                    <span className="mt-1 inline-flex items-center gap-1 text-xs text-primary transition">
+                      <Plus className="h-3 w-3" /> Use template
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -728,7 +795,7 @@ function DocumentsPage() {
                           ))}
                         </SelectContent>
                       </Select>
-                      {r.doc_type === "invoice" && (
+                      {(r.doc_type === "invoice" || r.doc_type === "proforma") && (
                         <Button
                           variant="outline"
                           size="sm"
