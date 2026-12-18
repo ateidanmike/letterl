@@ -479,7 +479,8 @@ export function BusinessDocumentEditor({ documentId }: { documentId?: string }) 
       observer.disconnect();
       window.removeEventListener("orientationchange", updateScale);
     };
-  }, []);
+    // The preview shell only exists once the document has loaded, so measure again then.
+  }, [loaded, missing]);
 
   if (!loaded) return <div className="p-10 text-muted-foreground">Loading…</div>;
 

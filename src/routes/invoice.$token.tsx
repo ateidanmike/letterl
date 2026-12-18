@@ -98,7 +98,8 @@ function ClientInvoicePage() {
     if (!shell || view.status !== "ready") return;
     const update = () => {
       const width = shell.clientWidth;
-      if (width) setScale(Math.min(1, width / PAGE_WIDTH));
+      // Leave room for the 3px border on each side of the page box.
+      if (width) setScale(Math.min(1, (width - 6) / PAGE_WIDTH));
     };
     update();
     const observer = new ResizeObserver(update);
