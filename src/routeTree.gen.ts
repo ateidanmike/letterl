@@ -19,8 +19,10 @@ import { Route as AuthenticatedDashboardRouteImport } from './routes/_authentica
 import { Route as AuthenticatedDocumentEditorRouteImport } from './routes/_authenticated/document-editor'
 import { Route as AuthenticatedDocumentsRouteImport } from './routes/_authenticated/documents'
 import { Route as AuthenticatedEditorRouteImport } from './routes/_authenticated/editor'
+import { Route as AuthenticatedInvoicingRouteImport } from './routes/_authenticated/invoicing'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthConfirmRouteImport } from './routes/auth/confirm'
+import { Route as InvoiceTokenRouteImport } from './routes/invoice.$token'
 import { Route as ShareTokenRouteImport } from './routes/share.$token'
 import { Route as AuthenticatedDocumentSlugRouteImport } from './routes/_authenticated/document.$slug'
 
@@ -74,6 +76,11 @@ const AuthenticatedEditorRoute = AuthenticatedEditorRouteImport.update({
   path: '/editor',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedInvoicingRoute = AuthenticatedInvoicingRouteImport.update({
+  id: '/invoicing',
+  path: '/invoicing',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
   id: '/onboarding',
   path: '/onboarding',
@@ -82,6 +89,11 @@ const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
 const AuthConfirmRoute = AuthConfirmRouteImport.update({
   id: '/auth/confirm',
   path: '/auth/confirm',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InvoiceTokenRoute = InvoiceTokenRouteImport.update({
+  id: '/invoice/$token',
+  path: '/invoice/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShareTokenRoute = ShareTokenRouteImport.update({
@@ -106,8 +118,10 @@ export interface FileRoutesByFullPath {
   '/document-editor': typeof AuthenticatedDocumentEditorRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/editor': typeof AuthenticatedEditorRoute
+  '/invoicing': typeof AuthenticatedInvoicingRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/confirm': typeof AuthConfirmRoute
+  '/invoice/$token': typeof InvoiceTokenRoute
   '/share/$token': typeof ShareTokenRoute
   '/document/$slug': typeof AuthenticatedDocumentSlugRoute
 }
@@ -121,8 +135,10 @@ export interface FileRoutesByTo {
   '/document-editor': typeof AuthenticatedDocumentEditorRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/editor': typeof AuthenticatedEditorRoute
+  '/invoicing': typeof AuthenticatedInvoicingRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/confirm': typeof AuthConfirmRoute
+  '/invoice/$token': typeof InvoiceTokenRoute
   '/share/$token': typeof ShareTokenRoute
   '/document/$slug': typeof AuthenticatedDocumentSlugRoute
 }
@@ -138,8 +154,10 @@ export interface FileRoutesById {
   '/_authenticated/document-editor': typeof AuthenticatedDocumentEditorRoute
   '/_authenticated/documents': typeof AuthenticatedDocumentsRoute
   '/_authenticated/editor': typeof AuthenticatedEditorRoute
+  '/_authenticated/invoicing': typeof AuthenticatedInvoicingRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/confirm': typeof AuthConfirmRoute
+  '/invoice/$token': typeof InvoiceTokenRoute
   '/share/$token': typeof ShareTokenRoute
   '/_authenticated/document/$slug': typeof AuthenticatedDocumentSlugRoute
 }
@@ -155,8 +173,10 @@ export interface FileRouteTypes {
     | '/document-editor'
     | '/documents'
     | '/editor'
+    | '/invoicing'
     | '/onboarding'
     | '/auth/confirm'
+    | '/invoice/$token'
     | '/share/$token'
     | '/document/$slug'
   fileRoutesByTo: FileRoutesByTo
@@ -170,8 +190,10 @@ export interface FileRouteTypes {
     | '/document-editor'
     | '/documents'
     | '/editor'
+    | '/invoicing'
     | '/onboarding'
     | '/auth/confirm'
+    | '/invoice/$token'
     | '/share/$token'
     | '/document/$slug'
   id:
@@ -186,8 +208,10 @@ export interface FileRouteTypes {
     | '/_authenticated/document-editor'
     | '/_authenticated/documents'
     | '/_authenticated/editor'
+    | '/_authenticated/invoicing'
     | '/_authenticated/onboarding'
     | '/auth/confirm'
+    | '/invoice/$token'
     | '/share/$token'
     | '/_authenticated/document/$slug'
   fileRoutesById: FileRoutesById
@@ -199,6 +223,7 @@ export interface RootRouteChildren {
   PrivacyPolicyRoute: typeof PrivacyPolicyRoute
   TermsOfServiceRoute: typeof TermsOfServiceRoute
   AuthConfirmRoute: typeof AuthConfirmRoute
+  InvoiceTokenRoute: typeof InvoiceTokenRoute
   ShareTokenRoute: typeof ShareTokenRoute
 }
 
@@ -274,6 +299,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedEditorRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/invoicing': {
+      id: '/_authenticated/invoicing'
+      path: '/invoicing'
+      fullPath: '/invoicing'
+      preLoaderRoute: typeof AuthenticatedInvoicingRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/onboarding': {
       id: '/_authenticated/onboarding'
       path: '/onboarding'
@@ -286,6 +318,13 @@ declare module '@tanstack/react-router' {
       path: '/auth/confirm'
       fullPath: '/auth/confirm'
       preLoaderRoute: typeof AuthConfirmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invoice/$token': {
+      id: '/invoice/$token'
+      path: '/invoice/$token'
+      fullPath: '/invoice/$token'
+      preLoaderRoute: typeof InvoiceTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/share/$token': {
@@ -311,6 +350,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedDocumentEditorRoute: typeof AuthenticatedDocumentEditorRoute
   AuthenticatedDocumentsRoute: typeof AuthenticatedDocumentsRoute
   AuthenticatedEditorRoute: typeof AuthenticatedEditorRoute
+  AuthenticatedInvoicingRoute: typeof AuthenticatedInvoicingRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedDocumentSlugRoute: typeof AuthenticatedDocumentSlugRoute
 }
@@ -321,6 +361,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedDocumentEditorRoute: AuthenticatedDocumentEditorRoute,
   AuthenticatedDocumentsRoute: AuthenticatedDocumentsRoute,
   AuthenticatedEditorRoute: AuthenticatedEditorRoute,
+  AuthenticatedInvoicingRoute: AuthenticatedInvoicingRoute,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedDocumentSlugRoute: AuthenticatedDocumentSlugRoute,
 }
@@ -336,6 +377,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyPolicyRoute: PrivacyPolicyRoute,
   TermsOfServiceRoute: TermsOfServiceRoute,
   AuthConfirmRoute: AuthConfirmRoute,
+  InvoiceTokenRoute: InvoiceTokenRoute,
   ShareTokenRoute: ShareTokenRoute,
 }
 export const routeTree = rootRouteImport

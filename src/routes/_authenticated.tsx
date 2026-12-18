@@ -20,6 +20,7 @@ export const Route = createFileRoute("/_authenticated")({
 const navItems = [
   { to: "/dashboard", label: "Letterhead creator" },
   { to: "/documents", label: "Documents" },
+  { to: "/invoicing", label: "Invoicing" },
   { to: "/brand", label: "Brand" },
 ];
 

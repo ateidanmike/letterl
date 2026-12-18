@@ -37,7 +37,6 @@ import {
   type BusinessDoc,
   type DocType,
   type DocumentStatus,
-  type LineItem,
   type Party,
 } from "@/lib/documents/types";
 import {
@@ -48,6 +47,7 @@ import {
 } from "@/lib/documents/kenya-templates";
 import { DocumentPreview } from "@/components/documents/DocumentPreview";
 import { documentSlug } from "@/lib/documents/slug";
+import { DOCUMENT_ASSETS_KEY, normalizeDocument } from "@/lib/documents/normalize";
 import { exportPdf } from "@/lib/letterhead/pdf-export";
 
 export const Route = createFileRoute("/_authenticated/documents")({
@@ -64,8 +64,6 @@ type Row = {
   status: DocumentStatus;
   to_party: Party | null;
 };
-
-const DOCUMENT_ASSETS_KEY = "__document_assets";
 
 const TYPE_ICON: Record<DocType, typeof FileText> = {
   invoice: FileText,
@@ -117,28 +115,6 @@ async function nextDocumentNumber(userId: string) {
   }, 0);
 
   return `${prefix}-${dateKey}-${String(maxSequence + 1).padStart(4, "0")}`;
-}
-
-function normalizeDocument(raw: Record<string, unknown>): BusinessDoc {
-  const items = Array.isArray(raw.items) ? (raw.items as LineItem[]) : [];
-  const fromParty = { ...DEFAULT_DOC.from_party, ...((raw.from_party as object) ?? {}) } as Record<
-    string,
-    unknown
-  >;
-  const assets = fromParty[DOCUMENT_ASSETS_KEY] as Partial<BusinessDoc> | undefined;
-  return {
-    ...DEFAULT_DOC,
-    ...(raw as unknown as BusinessDoc),
-    status: (raw.status as DocumentStatus | undefined) ?? "draft",
-    items: items.length ? items : DEFAULT_DOC.items,
-    show_qr: Boolean(assets?.show_qr),
-    qr_text: typeof assets?.qr_text === "string" ? assets.qr_text : "",
-    show_company_stamp: Boolean(assets?.show_company_stamp),
-    company_stamp_data:
-      typeof assets?.company_stamp_data === "string" ? assets.company_stamp_data : null,
-    from_party: fromParty as BusinessDoc["from_party"],
-    to_party: { ...DEFAULT_DOC.to_party, ...((raw.to_party as object) ?? {}) },
-  };
 }
 
 function fromPartyWithDocumentAssets(doc: BusinessDoc) {
