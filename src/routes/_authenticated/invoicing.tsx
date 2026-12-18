@@ -87,6 +87,18 @@ import {
   type CollectionStatus,
 } from "@/lib/documents/invoicing";
 
+/** Missing column (Postgres 42703 / PostgREST PGRST204) or table (42P01 / PGRST205). */
+const SCHEMA_ERRORS = new Set(["42703", "42P01", "PGRST204", "PGRST205"]);
+
+function showDbError(error: { code?: string; message: string }) {
+  console.error("[Invoicing] database error", error);
+  toast.error(
+    SCHEMA_ERRORS.has(error.code ?? "")
+      ? `Invoicing isn't set up on the database yet. Run the latest Supabase migration. (${error.message})`
+      : error.message,
+  );
+}
+
 export const Route = createFileRoute("/_authenticated/invoicing")({
   component: InvoicingPage,
   head: () => ({ meta: [{ title: "Invoicing - Zuridoc" }] }),
@@ -189,11 +201,7 @@ function InvoicingPage() {
       updated_at: new Date().toISOString(),
     });
     if (error) {
-      toast.error(
-        /invoicing_settings/.test(error.message)
-          ? "Invoicing isn't set up on the database yet. Run the latest Supabase migration."
-          : error.message,
-      );
+      showDbError(error);
       return false;
     }
     setAutoReminders(form.auto_reminders);
@@ -250,13 +258,7 @@ function InvoicingPage() {
       .update(values as never)
       .eq("id", id);
     if (error) {
-      toast.error(
-        /payments|instalments|credits|recurrence|auto_remind|share_token|sent_at|last_reminder_at/.test(
-          error.message,
-        )
-          ? "Invoicing isn't set up on the database yet. Run the latest Supabase migration."
-          : error.message,
-      );
+      showDbError(error);
       return false;
     }
     setInvoices((current) =>
@@ -318,11 +320,7 @@ function InvoicingPage() {
       .select("id")
       .single();
     if (error) {
-      toast.error(
-        /related_document_id/.test(error.message)
-          ? "Invoicing isn't set up on the database yet. Run the latest Supabase migration."
-          : error.message,
-      );
+      showDbError(error);
       return false;
     }
     const credits = [
