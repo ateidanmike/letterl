@@ -242,21 +242,28 @@ function Footer({ doc }: { doc: BusinessDoc }) {
               </div>
             )}
           </div>
-          <div style={{ textAlign: "right", minWidth: 220 }}>
+          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "flex-end", gap: 16 }}>
             {showStamp && (
               <img
                 src={doc.company_stamp_data ?? ""}
                 alt="company stamp"
-                style={{ maxHeight: 72, maxWidth: 150, objectFit: "contain", display: "inline-block", marginRight: 8 }}
+                style={{ maxHeight: 72, maxWidth: 150, objectFit: "contain", display: "block" }}
               />
             )}
-            {doc.signature_data && (
-              <img src={doc.signature_data} alt="signature" style={{ height: 44, maxWidth: 200, objectFit: "contain", objectPosition: "right bottom", display: "inline-block" }} />
-            )}
             {(doc.signature_name || doc.signature_title || doc.signature_data) && (
-              <div style={{ borderTop: "1px solid #94a3b8", display: "inline-block", paddingTop: 4, marginTop: 4, minWidth: 180 }}>
-                <div style={{ fontWeight: 700 }}>{doc.signature_name}</div>
-                <div style={{ color: "#64748b" }}>{doc.signature_title}</div>
+              // Signature sits centred just above its line, with the name and title centred below.
+              <div style={{ width: 220, display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
+                {doc.signature_data && (
+                  <img
+                    src={doc.signature_data}
+                    alt="signature"
+                    style={{ height: 48, maxWidth: 200, objectFit: "contain", objectPosition: "center bottom", display: "block", marginBottom: 2 }}
+                  />
+                )}
+                <div style={{ borderTop: "1px solid #94a3b8", width: "100%", paddingTop: 4 }}>
+                  <div style={{ fontWeight: 700 }}>{doc.signature_name}</div>
+                  <div style={{ color: "#64748b" }}>{doc.signature_title}</div>
+                </div>
               </div>
             )}
           </div>
