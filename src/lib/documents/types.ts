@@ -1,4 +1,10 @@
-export type DocType = "invoice" | "proforma" | "receipt" | "quotation" | "delivery_note";
+export type DocType =
+  | "invoice"
+  | "proforma"
+  | "receipt"
+  | "quotation"
+  | "delivery_note"
+  | "credit_note";
 export type DocumentStatus = "draft" | "sent" | "paid" | "partial" | "archived";
 
 export const DOCUMENT_STATUSES: { id: DocumentStatus; name: string }[] = [
@@ -15,6 +21,7 @@ export const DOC_TYPES: { id: DocType; name: string; label: string; description:
   { id: "receipt", name: "Receipt", label: "RECEIPT", description: "Confirm payments received" },
   { id: "quotation", name: "Quotation", label: "QUOTATION", description: "Send price estimates and proposals" },
   { id: "delivery_note", name: "Delivery Note", label: "DELIVERY NOTE", description: "Confirm goods shipped or delivered" },
+  { id: "credit_note", name: "Credit Note", label: "CREDIT NOTE", description: "Reduce what a client owes on an invoice" },
 ];
 
 export type Party = {

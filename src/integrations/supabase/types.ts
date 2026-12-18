@@ -71,9 +71,11 @@ export type Database = {
       business_documents: {
         Row: {
           accent_color: string
+          auto_remind: boolean
           brand_id: string | null
           company_stamp_data: string | null
           created_at: string
+          credits: Json
           currency: string
           discount: number
           doc_number: string
@@ -81,6 +83,7 @@ export type Database = {
           due_date: string | null
           from_party: Json
           id: string
+          instalments: Json
           issue_date: string | null
           items: Json
           last_reminder_at: string | null
@@ -88,6 +91,9 @@ export type Database = {
           payments: Json
           primary_color: string
           qr_text: string
+          recurrence: Json | null
+          recurring_source_id: string | null
+          related_document_id: string | null
           sent_at: string | null
           share_token: string | null
           signature_data: string | null
@@ -106,9 +112,11 @@ export type Database = {
         }
         Insert: {
           accent_color?: string
+          auto_remind?: boolean
           brand_id?: string | null
           company_stamp_data?: string | null
           created_at?: string
+          credits?: Json
           currency?: string
           discount?: number
           doc_number?: string
@@ -116,6 +124,7 @@ export type Database = {
           due_date?: string | null
           from_party?: Json
           id?: string
+          instalments?: Json
           issue_date?: string | null
           items?: Json
           last_reminder_at?: string | null
@@ -123,6 +132,9 @@ export type Database = {
           payments?: Json
           primary_color?: string
           qr_text?: string
+          recurrence?: Json | null
+          recurring_source_id?: string | null
+          related_document_id?: string | null
           sent_at?: string | null
           share_token?: string | null
           signature_data?: string | null
@@ -141,9 +153,11 @@ export type Database = {
         }
         Update: {
           accent_color?: string
+          auto_remind?: boolean
           brand_id?: string | null
           company_stamp_data?: string | null
           created_at?: string
+          credits?: Json
           currency?: string
           discount?: number
           doc_number?: string
@@ -151,6 +165,7 @@ export type Database = {
           due_date?: string | null
           from_party?: Json
           id?: string
+          instalments?: Json
           issue_date?: string | null
           items?: Json
           last_reminder_at?: string | null
@@ -158,6 +173,9 @@ export type Database = {
           payments?: Json
           primary_color?: string
           qr_text?: string
+          recurrence?: Json | null
+          recurring_source_id?: string | null
+          related_document_id?: string | null
           sent_at?: string | null
           share_token?: string | null
           signature_data?: string | null
@@ -171,6 +189,63 @@ export type Database = {
           terms?: string
           title?: string
           to_party?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      invoice_email_log: {
+        Row: {
+          document_id: string
+          dedupe_key: string
+          id: string
+          kind: string
+          sent_at: string
+          sent_to: string
+          user_id: string
+        }
+        Insert: {
+          document_id: string
+          dedupe_key: string
+          id?: string
+          kind: string
+          sent_at?: string
+          sent_to: string
+          user_id: string
+        }
+        Update: {
+          document_id?: string
+          dedupe_key?: string
+          id?: string
+          kind?: string
+          sent_at?: string
+          sent_to?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      invoicing_settings: {
+        Row: {
+          auto_reminders: boolean
+          remind_after_days: number[]
+          remind_before_days: number
+          reply_to_email: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          auto_reminders?: boolean
+          remind_after_days?: number[]
+          remind_before_days?: number
+          reply_to_email?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          auto_reminders?: boolean
+          remind_after_days?: number[]
+          remind_before_days?: number
+          reply_to_email?: string | null
           updated_at?: string
           user_id?: string
         }

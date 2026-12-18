@@ -4,14 +4,19 @@ import {
   AlarmClock,
   BellRing,
   CheckCircle2,
+  CalendarClock,
   Copy,
+  Download,
   ExternalLink,
   Mail,
   MessageCircle,
+  MoreHorizontal,
   Pencil,
   Plus,
+  Repeat,
   Send,
-  Trash2,
+  Settings2,
+  Undo2,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -38,13 +43,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatDocDate, formatMoney, calcTotals, type BusinessDoc } from "@/lib/documents/types";
-import { normalizeDocument } from "@/lib/documents/normalize";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { formatDocDate, formatMoney, calcTotals } from "@/lib/documents/types";
 import { documentSlug } from "@/lib/documents/slug";
+import { downloadCsv, invoicesCsv, transactionsCsv } from "@/lib/documents/invoicing-export";
+import { invoiceUrl, toInvoice, type Invoice } from "@/components/invoicing/invoice-model";
+import {
+  CreditNoteDialog,
+  PaymentDialog,
+  PlanDialog,
+  RecurringDialog,
+  ReminderSettingsDialog,
+  type ReminderSettingsForm,
+} from "@/components/invoicing/InvoiceDialogs";
 import {
   AGING_BUCKETS,
   COLLECTION_STATUS_LABEL,
-  PAYMENT_METHODS,
+  RECURRENCE_INTERVALS,
   amountPaid,
   balanceDue,
   collectionStatus,
@@ -54,31 +75,36 @@ import {
   mailtoLink,
   mainCurrency,
   newShareToken,
-  parsePayments,
+  currentDueDate,
+  nextInstalment,
+  parseInstalments,
+  totalCredited,
   reminderMessage,
   statusAfterPayments,
   summarize,
   todayIso,
   whatsappLink,
   type CollectionStatus,
-  type Payment,
-  type PaymentMethod,
 } from "@/lib/documents/invoicing";
+
+/** Missing column (Postgres 42703 / PostgREST PGRST204) or table (42P01 / PGRST205). */
+const SCHEMA_ERRORS = new Set(["42703", "42P01", "PGRST204", "PGRST205"]);
+
+function showDbError(error: { code?: string; message: string }) {
+  console.error("[Invoicing] database error", error);
+  toast.error(
+    SCHEMA_ERRORS.has(error.code ?? "")
+      ? `Invoicing isn't set up on the database yet. Run the latest Supabase migration. (${error.message})`
+      : error.message,
+  );
+}
 
 export const Route = createFileRoute("/_authenticated/invoicing")({
   component: InvoicingPage,
   head: () => ({ meta: [{ title: "Invoicing - Zuridoc" }] }),
 });
 
-type Invoice = BusinessDoc & {
-  id: string;
-  payments: Payment[];
-  sent_at: string | null;
-  last_reminder_at: string | null;
-  share_token: string | null;
-};
-
-type View = "all" | "outstanding" | "overdue" | "paid" | "draft";
+type View = "all" | "outstanding" | "overdue" | "paid" | "draft" | "recurring";
 
 const VIEWS: { id: View; name: string }[] = [
   { id: "all", name: "All" },
@@ -86,6 +112,7 @@ const VIEWS: { id: View; name: string }[] = [
   { id: "overdue", name: "Overdue" },
   { id: "paid", name: "Paid" },
   { id: "draft", name: "Drafts" },
+  { id: "recurring", name: "Recurring" },
 ];
 
 const STATUS_STYLE: Record<CollectionStatus, string> = {
@@ -105,24 +132,10 @@ const AGING_COLOR: Record<string, string> = {
   "90_plus": "#991b1b",
 };
 
-function toInvoice(raw: Record<string, unknown>): Invoice {
-  const doc = normalizeDocument(raw);
-  return {
-    ...doc,
-    id: String(raw.id),
-    payments: parsePayments(raw.payments),
-    sent_at: (raw.sent_at as string | null | undefined) ?? null,
-    last_reminder_at: (raw.last_reminder_at as string | null | undefined) ?? null,
-    share_token: (raw.share_token as string | null | undefined) ?? null,
-  };
-}
-
-function invoiceUrl(token: string) {
-  return `${window.location.origin}/invoice/${token}`;
-}
-
-function matchesView(status: CollectionStatus, view: View) {
+function matchesView(inv: Invoice, status: CollectionStatus, view: View) {
   switch (view) {
+    case "recurring":
+      return inv.recurrence !== null;
     case "all":
       return status !== "void";
     case "outstanding":
@@ -143,7 +156,12 @@ function InvoicingPage() {
   const [view, setView] = useState<View>("outstanding");
   const [search, setSearch] = useState("");
   const [currency, setCurrency] = useState<string | null>(null);
-  const [paymentFor, setPaymentFor] = useState<Invoice | null>(null);
+  const [dialog, setDialog] = useState<{
+    kind: "payment" | "plan" | "recurring" | "credit";
+    id: string;
+  } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [autoReminders, setAutoReminders] = useState(false);
   const [messageFor, setMessageFor] = useState<{
     invoice: Invoice;
     kind: "send" | "remind";
@@ -161,15 +179,72 @@ function InvoicingPage() {
     setLoading(false);
   };
 
+  const loadSettings = async (): Promise<ReminderSettingsForm | null> => {
+    if (!user) return null;
+    const { data, error } = await supabase
+      .from("invoicing_settings")
+      .select("auto_reminders,remind_before_days,remind_after_days,reply_to_email")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (error || !data) return null;
+    return { ...data, reply_to_email: data.reply_to_email ?? "" };
+  };
+
+  const saveSettings = async (form: ReminderSettingsForm) => {
+    if (!user) return false;
+    const { error } = await supabase.from("invoicing_settings").upsert({
+      user_id: user.id,
+      auto_reminders: form.auto_reminders,
+      remind_before_days: form.remind_before_days,
+      remind_after_days: form.remind_after_days,
+      reply_to_email: form.reply_to_email || null,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) {
+      showDbError(error);
+      return false;
+    }
+    setAutoReminders(form.auto_reminders);
+    return true;
+  };
+
   useEffect(() => {
-    if (user) load();
+    if (!user) return;
+    load();
+    loadSettings().then((s) => setAutoReminders(Boolean(s?.auto_reminders)));
   }, [user]);
 
   const currencies = useMemo(
     () => Array.from(new Set(invoices.map((i) => i.currency))).sort(),
     [invoices],
   );
-  const activeCurrency = currency ?? mainCurrency(invoices);
+  const currencyKey = user ? `zuridoc:invoicing-currency:${user.id}` : null;
+  const savedCurrency = useMemo(() => {
+    if (!currencyKey) return null;
+    try {
+      return window.localStorage.getItem(currencyKey);
+    } catch {
+      return null;
+    }
+  }, [currencyKey]);
+  const pickCurrency = (value: string) => {
+    setCurrency(value);
+    try {
+      if (currencyKey) window.localStorage.setItem(currencyKey, value);
+    } catch {
+      // Storage unavailable; the choice still applies until the page is left.
+    }
+  };
+  // The user's own choice wins; otherwise the currency most of their sent
+  // invoices use (drafts left at the old USD default don't count).
+  const activeCurrency =
+    currency ??
+    (savedCurrency && currencies.includes(savedCurrency) ? savedCurrency : null) ??
+    mainCurrency(
+      invoices.filter((i) => i.status !== "draft").length
+        ? invoices.filter((i) => i.status !== "draft")
+        : invoices,
+    );
   const summary = useMemo(
     () => summarize(invoices, activeCurrency, today),
     [invoices, activeCurrency, today],
@@ -177,10 +252,17 @@ function InvoicingPage() {
   const fmt = (n: number) => formatMoney(n, activeCurrency);
 
   const counts = useMemo(() => {
-    const result: Record<View, number> = { all: 0, outstanding: 0, overdue: 0, paid: 0, draft: 0 };
+    const result: Record<View, number> = {
+      all: 0,
+      outstanding: 0,
+      overdue: 0,
+      paid: 0,
+      draft: 0,
+      recurring: 0,
+    };
     for (const inv of invoices) {
       const status = collectionStatus(inv, today);
-      for (const v of VIEWS) if (matchesView(status, v.id)) result[v.id] += 1;
+      for (const v of VIEWS) if (matchesView(inv, status, v.id)) result[v.id] += 1;
     }
     return result;
   }, [invoices, today]);
@@ -188,7 +270,7 @@ function InvoicingPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return invoices.filter((inv) => {
-      if (!matchesView(collectionStatus(inv, today), view)) return false;
+      if (!matchesView(inv, collectionStatus(inv, today), view)) return false;
       if (!q) return true;
       return [inv.doc_number, inv.title, inv.to_party.name, inv.to_party.email].some((v) =>
         v?.toLowerCase().includes(q),
@@ -202,11 +284,7 @@ function InvoicingPage() {
       .update(values as never)
       .eq("id", id);
     if (error) {
-      toast.error(
-        /payments|share_token|sent_at|last_reminder_at/.test(error.message)
-          ? "Invoicing isn't set up on the database yet. Run the latest Supabase migration."
-          : error.message,
-      );
+      showDbError(error);
       return false;
     }
     setInvoices((current) =>
@@ -233,6 +311,73 @@ function InvoicingPage() {
     toast.success("Client link copied");
   };
 
+  const createCreditNote = async (
+    inv: Invoice,
+    credit: { amount: number; reason: string; date: string },
+  ) => {
+    if (!user) return false;
+    const number = `CN-${inv.doc_number}${inv.credits.length ? `-${inv.credits.length + 1}` : ""}`;
+    const description = credit.reason || `Credit against invoice #${inv.doc_number}`;
+    const { data, error } = await supabase
+      .from("business_documents")
+      .insert({
+        user_id: user.id,
+        doc_type: "credit_note",
+        title: `Credit note for invoice ${inv.doc_number}`,
+        doc_number: number,
+        template: inv.template === "delivery_simple" ? "modern" : inv.template,
+        issue_date: credit.date,
+        currency: inv.currency,
+        from_party: inv.from_party as unknown as Json,
+        to_party: inv.to_party as unknown as Json,
+        items: [{ id: crypto.randomUUID(), description, quantity: 1, price: credit.amount }],
+        tax_rate: 0,
+        discount: 0,
+        notes: `Credit note against invoice #${inv.doc_number}. This amount is deducted from what you owe.`,
+        terms: "",
+        primary_color: inv.primary_color,
+        accent_color: inv.accent_color,
+        signature_name: inv.signature_name,
+        signature_title: inv.signature_title,
+        signature_data: inv.signature_data ?? null,
+        status: "sent",
+        related_document_id: inv.id,
+      })
+      .select("id")
+      .single();
+    if (error) {
+      showDbError(error);
+      return false;
+    }
+    const credits = [
+      ...inv.credits,
+      {
+        id: crypto.randomUUID(),
+        credit_note_id: data.id,
+        credit_note_number: number,
+        amount: credit.amount,
+        date: credit.date,
+        reason: credit.reason,
+      },
+    ];
+    const ok = await patch(inv.id, {
+      credits: credits as unknown as Json,
+      status: statusAfterPayments({ ...inv, credits }),
+    });
+    if (ok) toast.success(`Credit note ${number} created`);
+    return ok;
+  };
+
+  const exportCsv = (kind: "invoices" | "transactions") => {
+    const docs = invoices.filter((i) => i.status !== "draft");
+    if (docs.length === 0) return toast.error("No sent invoices to export yet");
+    const stamp = today;
+    if (kind === "invoices") downloadCsv(`zuridoc-invoices-${stamp}.csv`, invoicesCsv(docs, today));
+    else downloadCsv(`zuridoc-payments-${stamp}.csv`, transactionsCsv(docs));
+  };
+
+  const dialogInvoice = dialog ? invoices.find((i) => i.id === dialog.id) : undefined;
+
   return (
     <div className="ambient-bg min-h-screen">
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
@@ -243,9 +388,9 @@ function InvoicingPage() {
               Send invoices, record M-Pesa and bank payments, and chase what's overdue.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {currencies.length > 1 && (
-              <Select value={activeCurrency} onValueChange={setCurrency}>
+              <Select value={activeCurrency} onValueChange={pickCurrency}>
                 <SelectTrigger className="h-10 w-28" aria-label="Currency">
                   <SelectValue />
                 </SelectTrigger>
@@ -258,6 +403,25 @@ function InvoicingPage() {
                 </SelectContent>
               </Select>
             )}
+            <Button variant="outline" onClick={() => setSettingsOpen(true)}>
+              <Settings2 className="h-4 w-4" />
+              Reminders: {autoReminders ? "auto" : "off"}
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline">
+                  <Download className="h-4 w-4" /> Export
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => exportCsv("invoices")}>
+                  Invoices (Excel, CSV)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => exportCsv("transactions")}>
+                  Payments, refunds and credit notes (CSV)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button asChild>
               <Link to="/documents">
                 <Plus className="h-4 w-4" /> New invoice
@@ -347,7 +511,7 @@ function InvoicingPage() {
               <span>Due</span>
               <span className="text-right">Amount</span>
               <span className="text-right">Balance</span>
-              <span className="w-[360px] text-right">Actions</span>
+              <span className="w-[300px] text-right">Actions</span>
             </div>
             {filtered.map((inv) => (
               <InvoiceRow
@@ -356,7 +520,20 @@ function InvoicingPage() {
                 today={today}
                 onSend={() => setMessageFor({ invoice: inv, kind: "send" })}
                 onRemind={() => setMessageFor({ invoice: inv, kind: "remind" })}
-                onPay={() => setPaymentFor(inv)}
+                onPay={() => setDialog({ kind: "payment", id: inv.id })}
+                onPlan={() => setDialog({ kind: "plan", id: inv.id })}
+                onRepeat={() => setDialog({ kind: "recurring", id: inv.id })}
+                onCredit={() => setDialog({ kind: "credit", id: inv.id })}
+                onToggleReminders={async () => {
+                  if (await patch(inv.id, { auto_remind: !inv.auto_remind })) {
+                    toast.success(
+                      inv.auto_remind
+                        ? "Automatic reminders off for this invoice"
+                        : "Automatic reminders on for this invoice",
+                    );
+                  }
+                }}
+                autoReminders={autoReminders}
                 onCopyLink={() => copyClientLink(inv)}
               />
             ))}
@@ -364,18 +541,55 @@ function InvoicingPage() {
         )}
       </div>
 
-      {paymentFor && (
+      {dialog?.kind === "payment" && dialogInvoice && (
         <PaymentDialog
-          invoice={invoices.find((i) => i.id === paymentFor.id) ?? paymentFor}
-          onClose={() => setPaymentFor(null)}
-          onSave={async (payments) => {
-            const current = invoices.find((i) => i.id === paymentFor.id) ?? paymentFor;
-            const status = statusAfterPayments({ ...current, payments });
-            return patch(current.id, {
+          invoice={dialogInvoice}
+          onClose={() => setDialog(null)}
+          onSave={(payments) =>
+            patch(dialogInvoice.id, {
               payments: payments as unknown as Json,
-              status: current.status === "archived" ? "archived" : status,
-            });
-          }}
+              status:
+                dialogInvoice.status === "archived"
+                  ? "archived"
+                  : statusAfterPayments({ ...dialogInvoice, payments }),
+            })
+          }
+        />
+      )}
+
+      {dialog?.kind === "plan" && dialogInvoice && (
+        <PlanDialog
+          invoice={dialogInvoice}
+          onClose={() => setDialog(null)}
+          onSave={(instalments) =>
+            patch(dialogInvoice.id, { instalments: instalments as unknown as Json })
+          }
+        />
+      )}
+
+      {dialog?.kind === "recurring" && dialogInvoice && (
+        <RecurringDialog
+          invoice={dialogInvoice}
+          onClose={() => setDialog(null)}
+          onSave={(recurrence) =>
+            patch(dialogInvoice.id, { recurrence: recurrence as unknown as Json })
+          }
+        />
+      )}
+
+      {dialog?.kind === "credit" && dialogInvoice && (
+        <CreditNoteDialog
+          invoice={dialogInvoice}
+          onClose={() => setDialog(null)}
+          onCreate={(credit) => createCreditNote(dialogInvoice, credit)}
+        />
+      )}
+
+      {settingsOpen && (
+        <ReminderSettingsDialog
+          load={loadSettings}
+          onClose={() => setSettingsOpen(false)}
+          onSave={saveSettings}
         />
       )}
 
@@ -486,6 +700,11 @@ function InvoiceRow({
   onSend,
   onRemind,
   onPay,
+  onPlan,
+  onRepeat,
+  onCredit,
+  onToggleReminders,
+  autoReminders,
   onCopyLink,
 }: {
   inv: Invoice;
@@ -493,6 +712,11 @@ function InvoiceRow({
   onSend: () => void;
   onRemind: () => void;
   onPay: () => void;
+  onPlan: () => void;
+  onRepeat: () => void;
+  onCredit: () => void;
+  onToggleReminders: () => void;
+  autoReminders: boolean;
   onCopyLink: () => void;
 }) {
   const status = collectionStatus(inv, today);
@@ -500,13 +724,21 @@ function InvoiceRow({
   const balance = balanceDue(inv);
   const late = daysOverdue(inv, today);
   const fmt = (n: number) => formatMoney(n, inv.currency);
-  const dueLabel = inv.due_date ? formatDocDate(inv.due_date, inv) : "No due date";
+  const plan = parseInstalments(inv.instalments);
+  const next = nextInstalment(inv);
+  const dueDate = currentDueDate(inv);
+  const dueLabel = dueDate ? formatDocDate(dueDate, inv) : "No due date";
   let dueHint = "";
   if (status === "overdue") dueHint = `${late} day${late === 1 ? "" : "s"} late`;
-  else if (inv.due_date && (status === "open" || status === "partial")) {
-    const left = daysBetween(today, inv.due_date);
+  else if (dueDate && (status === "open" || status === "partial")) {
+    const left = daysBetween(today, dueDate);
     dueHint = left === 0 ? "Due today" : `In ${left} day${left === 1 ? "" : "s"}`;
   }
+  const planLabel =
+    plan.length > 0 && next
+      ? `Instalment ${plan.findIndex((p) => p.id === next.id) + 1} of ${plan.length}: ${fmt(next.remaining)}`
+      : "";
+  const recurrence = inv.recurrence;
   const outstanding = status === "open" || status === "partial" || status === "overdue";
 
   return (
@@ -523,6 +755,17 @@ function InvoiceRow({
           <span className={`px-2 py-0.5 text-[11px] font-bold ${STATUS_STYLE[status]}`}>
             {COLLECTION_STATUS_LABEL[status]}
           </span>
+          {recurrence && (
+            <span
+              className="inline-flex items-center gap-1 bg-[#ede9fe] px-2 py-0.5 text-[11px] font-bold text-[#4c1d95]"
+              title={`Next copy ${formatDocDate(recurrence.next_date, inv)}`}
+            >
+              <Repeat className="h-3 w-3" />
+              {recurrence.active
+                ? RECURRENCE_INTERVALS.find((r) => r.id === recurrence.interval)?.name
+                : "Paused"}
+            </span>
+          )}
         </div>
         <div className="truncate text-xs text-muted-foreground">
           {inv.doc_type === "proforma" ? "Proforma" : "Invoice"} #{inv.doc_number}
@@ -531,7 +774,14 @@ function InvoiceRow({
             : inv.sent_at
               ? ` · sent ${formatDocDate(inv.sent_at.slice(0, 10), inv)}`
               : ""}
+          {autoReminders && !inv.auto_remind && outstanding ? " · auto reminders off" : ""}
         </div>
+        {recurrence?.active && (
+          <div className="text-xs text-[#4c1d95]">
+            Next copy {formatDocDate(recurrence.next_date, inv)}
+            {recurrence.auto_send ? ", emailed automatically" : ", saved as a draft"}
+          </div>
+        )}
       </div>
       <div className="text-sm">
         <div>{dueLabel}</div>
@@ -542,6 +792,11 @@ function InvoiceRow({
             {dueHint}
           </div>
         )}
+        {planLabel && outstanding && (
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <CalendarClock className="h-3 w-3" /> {planLabel}
+          </div>
+        )}
       </div>
       <div className="text-sm tabular-nums md:text-right">
         <span className="text-xs text-muted-foreground md:hidden">Amount </span>
@@ -549,12 +804,15 @@ function InvoiceRow({
         {amountPaid(inv) > 0 && (
           <div className="text-xs text-muted-foreground">{fmt(amountPaid(inv))} paid</div>
         )}
+        {totalCredited(inv) > 0 && (
+          <div className="text-xs text-muted-foreground">{fmt(totalCredited(inv))} credited</div>
+        )}
       </div>
       <div className="text-sm font-bold tabular-nums md:text-right">
         <span className="text-xs font-normal text-muted-foreground md:hidden">Balance </span>
         {fmt(balance)}
       </div>
-      <div className="flex flex-wrap gap-1.5 md:w-[360px] md:flex-nowrap md:justify-end">
+      <div className="flex flex-wrap gap-1.5 md:w-[300px] md:flex-nowrap md:justify-end">
         {status === "draft" ? (
           <Button size="sm" onClick={onSend}>
             <Send className="h-3.5 w-3.5" /> Send
@@ -573,163 +831,54 @@ function InvoiceRow({
             <Wallet className="h-3.5 w-3.5" /> Payments
           </Button>
         )}
-        {status !== "draft" && (
-          <Button size="sm" variant="ghost" onClick={onCopyLink} aria-label="Copy client link">
-            <Copy className="h-3.5 w-3.5" />
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" asChild aria-label="Edit invoice">
-          <Link to="/document/$slug" params={{ slug: documentSlug(inv) }}>
-            <Pencil className="h-3.5 w-3.5" />
-          </Link>
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="ghost" aria-label="More actions">
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            {status !== "draft" && status !== "void" && (
+              <DropdownMenuItem onSelect={onPay}>
+                <Wallet className="h-4 w-4" /> Payments and refunds
+              </DropdownMenuItem>
+            )}
+            {status !== "paid" && status !== "void" && (
+              <DropdownMenuItem onSelect={onPlan}>
+                <CalendarClock className="h-4 w-4" />
+                {plan.length ? "Edit payment plan" : "Set up payment plan"}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={onRepeat}>
+              <Repeat className="h-4 w-4" />
+              {recurrence ? "Edit repeat schedule" : "Repeat this invoice"}
+            </DropdownMenuItem>
+            {outstanding && (
+              <DropdownMenuItem onSelect={onCredit}>
+                <Undo2 className="h-4 w-4" /> Issue credit note
+              </DropdownMenuItem>
+            )}
+            {outstanding && (
+              <DropdownMenuItem onSelect={onToggleReminders}>
+                <BellRing className="h-4 w-4" />
+                {inv.auto_remind ? "Turn off auto reminders" : "Turn on auto reminders"}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            {status !== "draft" && (
+              <DropdownMenuItem onSelect={onCopyLink}>
+                <Copy className="h-4 w-4" /> Copy client link
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem asChild>
+              <Link to="/document/$slug" params={{ slug: documentSlug(inv) }}>
+                <Pencil className="h-4 w-4" /> Edit invoice
+              </Link>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
-  );
-}
-
-function PaymentDialog({
-  invoice,
-  onClose,
-  onSave,
-}: {
-  invoice: Invoice;
-  onClose: () => void;
-  onSave: (payments: Payment[]) => Promise<boolean>;
-}) {
-  const balance = balanceDue(invoice);
-  const [amount, setAmount] = useState(balance > 0 ? balance.toFixed(2) : "");
-  const [date, setDate] = useState(todayIso());
-  const [method, setMethod] = useState<PaymentMethod>("mpesa");
-  const [reference, setReference] = useState("");
-  const [busy, setBusy] = useState(false);
-  const fmt = (n: number) => formatMoney(n, invoice.currency);
-
-  const add = async () => {
-    const value = Number(amount.replace(/,/g, ""));
-    if (!Number.isFinite(value) || value <= 0) {
-      toast.error("Enter the amount received");
-      return;
-    }
-    setBusy(true);
-    const ok = await onSave([
-      ...invoice.payments,
-      { id: crypto.randomUUID(), amount: value, date, method, reference: reference.trim() },
-    ]);
-    setBusy(false);
-    if (ok) {
-      toast.success(value >= balance ? "Invoice marked as paid" : "Payment recorded");
-      onClose();
-    }
-  };
-
-  const removePayment = async (id: string) => {
-    setBusy(true);
-    const ok = await onSave(invoice.payments.filter((p) => p.id !== id));
-    setBusy(false);
-    if (ok) toast.success("Payment removed");
-  };
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Payments for #{invoice.doc_number}</DialogTitle>
-          <DialogDescription>
-            {invoice.to_party.name || "Client"} · total {fmt(calcTotals(invoice).total)} · balance{" "}
-            <strong>{fmt(balance)}</strong>
-          </DialogDescription>
-        </DialogHeader>
-
-        {invoice.payments.length > 0 && (
-          <ul className="divide-y border-2 border-[var(--nb-ink)] text-sm">
-            {invoice.payments.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-2 px-3 py-2">
-                <div className="min-w-0">
-                  <div className="font-bold tabular-nums">{fmt(p.amount)}</div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {p.date ? formatDocDate(p.date, invoice) : "No date"} ·{" "}
-                    {PAYMENT_METHODS.find((m) => m.id === p.method)?.name}
-                    {p.reference ? ` · ${p.reference}` : ""}
-                  </div>
-                </div>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onClick={() => removePayment(p.id)}
-                  disabled={busy}
-                  aria-label="Remove payment"
-                >
-                  <Trash2 className="h-4 w-4 text-destructive" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {balance > 0 && (
-          <div className="grid gap-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="grid gap-1.5">
-                <Label htmlFor="pay-amount">Amount ({invoice.currency})</Label>
-                <Input
-                  id="pay-amount"
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="pay-date">Date received</Label>
-                <Input
-                  id="pay-date"
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="grid gap-1.5">
-                <Label>Method</Label>
-                <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PAYMENT_METHODS.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="pay-ref">{method === "mpesa" ? "M-Pesa code" : "Reference"}</Label>
-                <Input
-                  id="pay-ref"
-                  value={reference}
-                  onChange={(e) => setReference(e.target.value.toUpperCase())}
-                  placeholder={method === "mpesa" ? "e.g. SLK4H7XQ2P" : "Optional"}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Close
-          </Button>
-          {balance > 0 && (
-            <Button onClick={add} disabled={busy}>
-              {busy ? "Saving..." : "Record payment"}
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

@@ -1,4 +1,16 @@
 import {
+  amountDueNow,
+  balance,
+  daysBetween,
+  effectiveDueDate,
+  netPaid,
+  nextInstalment,
+  parsePayments,
+  round2,
+  type PaymentMethod,
+  type RecurrenceInterval,
+} from "../../../supabase/functions/_shared/invoice-core.ts";
+import {
   calcTotals,
   formatDocDate,
   formatMoney,
@@ -8,9 +20,32 @@ import {
   type DocumentStatus,
 } from "./types";
 
-/** How a customer paid. Kenyan methods first, since most Zuridoc users bill in KES. */
-export type PaymentMethod = "mpesa" | "bank" | "cash" | "card" | "cheque" | "other";
+export type {
+  Credit,
+  Instalment,
+  InstalmentState,
+  Payment,
+  PaymentMethod,
+  Recurrence,
+  RecurrenceInterval,
+  ReminderSettings,
+} from "../../../supabase/functions/_shared/invoice-core.ts";
+export {
+  DEFAULT_REMINDER_SETTINGS,
+  addInterval,
+  daysBetween,
+  instalmentStates,
+  nextInstalment,
+  parseCredits,
+  parseInstalments,
+  parsePayments,
+  parseRecurrence,
+  splitInstalments,
+  totalCredited,
+  totalRefunded,
+} from "../../../supabase/functions/_shared/invoice-core.ts";
 
+/** How a customer paid. Kenyan methods first, since most Zuridoc users bill in KES. */
 export const PAYMENT_METHODS: { id: PaymentMethod; name: string }[] = [
   { id: "mpesa", name: "M-Pesa" },
   { id: "bank", name: "Bank transfer" },
@@ -20,16 +55,12 @@ export const PAYMENT_METHODS: { id: PaymentMethod; name: string }[] = [
   { id: "other", name: "Other" },
 ];
 
-/** One payment recorded against an invoice, stored in business_documents.payments. */
-export type Payment = {
-  id: string;
-  amount: number;
-  /** YYYY-MM-DD */
-  date: string;
-  method: PaymentMethod;
-  /** M-Pesa code, bank reference or cheque number. */
-  reference: string;
-};
+export const RECURRENCE_INTERVALS: { id: RecurrenceInterval; name: string }[] = [
+  { id: "weekly", name: "Every week" },
+  { id: "monthly", name: "Every month" },
+  { id: "quarterly", name: "Every 3 months" },
+  { id: "yearly", name: "Every year" },
+];
 
 /** Status shown on the Invoicing page. "overdue" is worked out from the due date, never stored. */
 export type CollectionStatus = "draft" | "open" | "partial" | "overdue" | "paid" | "void";
@@ -51,44 +82,26 @@ export function isBillable(docType: DocType) {
 export type InvoiceLike = Pick<
   BusinessDoc,
   "items" | "tax_rate" | "discount" | "status" | "due_date" | "currency"
-> & { payments?: unknown };
+> & { payments?: unknown; instalments?: unknown; credits?: unknown };
 
-/** Payments from the database, ignoring anything malformed. */
-export function parsePayments(raw: unknown): Payment[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((p) => {
-    if (!p || typeof p !== "object") return [];
-    const r = p as Record<string, unknown>;
-    const amount = Number(r.amount);
-    if (!Number.isFinite(amount) || amount <= 0) return [];
-    const method = PAYMENT_METHODS.some((m) => m.id === r.method)
-      ? (r.method as PaymentMethod)
-      : "other";
-    return [
-      {
-        id: typeof r.id === "string" ? r.id : crypto.randomUUID(),
-        amount,
-        date: typeof r.date === "string" ? r.date : "",
-        method,
-        reference: typeof r.reference === "string" ? r.reference : "",
-      },
-    ];
-  });
-}
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
+/** Money received, net of refunds. */
 export function amountPaid(doc: InvoiceLike) {
-  return round2(parsePayments(doc.payments).reduce((sum, p) => sum + p.amount, 0));
+  return netPaid(doc);
 }
 
-/**
- * What the customer still owes. An invoice marked paid by hand, with no payments
- * recorded, owes nothing.
- */
+/** What the client still owes, after payments, refunds and credit notes. */
 export function balanceDue(doc: InvoiceLike) {
-  if (doc.status === "paid" && parsePayments(doc.payments).length === 0) return 0;
-  return Math.max(0, round2(calcTotals(doc).total - amountPaid(doc)));
+  return balance(doc);
+}
+
+/** What the client should pay now: the next instalment on a payment plan, else the balance. */
+export function dueNow(doc: InvoiceLike) {
+  return amountDueNow(doc);
+}
+
+/** The due date that counts: the next unpaid instalment's, or the invoice's. */
+export function currentDueDate(doc: InvoiceLike) {
+  return effectiveDueDate(doc);
 }
 
 /** Today's date as YYYY-MM-DD in the user's own time zone. */
@@ -97,16 +110,11 @@ export function todayIso(now = new Date()) {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** Whole days between two YYYY-MM-DD dates (b - a). */
-export function daysBetween(a: string, b: string) {
-  const ms = Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`);
-  return Math.round(ms / 86_400_000);
-}
-
 /** Days past the due date; 0 when not yet due or no due date. */
 export function daysOverdue(doc: InvoiceLike, today = todayIso()) {
-  if (!doc.due_date) return 0;
-  return Math.max(0, daysBetween(doc.due_date, today));
+  const due = effectiveDueDate(doc);
+  if (!due) return 0;
+  return Math.max(0, daysBetween(due, today));
 }
 
 export function collectionStatus(doc: InvoiceLike, today = todayIso()): CollectionStatus {
@@ -119,10 +127,10 @@ export function collectionStatus(doc: InvoiceLike, today = todayIso()): Collecti
 
 /** The status to store after a payment is recorded or removed. */
 export function statusAfterPayments(doc: InvoiceLike): DocumentStatus {
-  const total = calcTotals(doc).total;
-  const paid = amountPaid(doc);
-  if (paid <= 0) return doc.status === "draft" ? "draft" : "sent";
-  return paid >= round2(total) ? "paid" : "partial";
+  if (doc.status === "draft") return "draft";
+  const settled = { ...doc, status: "sent" };
+  if (balance(settled) <= 0) return "paid";
+  return round2(calcTotals(doc).total - balance(settled)) > 0 ? "partial" : "sent";
 }
 
 export type AgingBucket = "current" | "1_30" | "31_60" | "61_90" | "90_plus";
@@ -178,7 +186,7 @@ export function summarize(
     if (doc.currency !== currency) continue;
     for (const p of parsePayments(doc.payments)) {
       if (p.date && daysBetween(p.date, today) <= 30 && daysBetween(p.date, today) >= 0) {
-        summary.collected30d += p.amount;
+        summary.collected30d += p.kind === "refund" ? -p.amount : p.amount;
       }
     }
     const status = collectionStatus(doc, today);
@@ -189,8 +197,8 @@ export function summarize(
     if (status === "overdue") {
       summary.overdue += balance;
       summary.overdueCount += 1;
-    } else if (doc.due_date) {
-      const daysLeft = daysBetween(today, doc.due_date);
+    } else if (effectiveDueDate(doc)) {
+      const daysLeft = daysBetween(today, effectiveDueDate(doc) as string);
       if (daysLeft >= 0 && daysLeft <= 7) {
         summary.dueSoon += balance;
         summary.dueSoonCount += 1;
@@ -224,30 +232,33 @@ type ReminderDoc = InvoiceLike &
 
 /** A polite payment reminder, with the client link and how to pay. */
 export function reminderMessage(doc: ReminderDoc, invoiceUrl: string | null, today = todayIso()) {
-  const balance = formatMoney(balanceDue(doc), doc.currency);
+  const owed = formatMoney(balanceDue(doc), doc.currency);
+  const instalment = nextInstalment(doc);
+  const amount = instalment ? formatMoney(dueNow(doc), doc.currency) : owed;
+  const what = instalment
+    ? `the instalment of ${amount} on invoice ${doc.doc_number}`
+    : `invoice ${doc.doc_number} for ${owed}`;
   const late = daysOverdue(doc, today);
   const client = doc.to_party.name?.trim() || "there";
   const sender = doc.from_party.name?.trim() || "us";
-  const due = doc.due_date ? formatDocDate(doc.due_date, doc) : null;
+  const dueIso = currentDueDate(doc);
+  const due = dueIso ? formatDocDate(dueIso, doc) : null;
   const subject =
     late > 0
-      ? `Overdue: invoice ${doc.doc_number} (${balance})`
-      : `Reminder: invoice ${doc.doc_number} (${balance})`;
+      ? `Overdue: invoice ${doc.doc_number} (${amount})`
+      : `Reminder: invoice ${doc.doc_number} (${amount})`;
 
   const lines = [`Hi ${client},`, ""];
   if (late > 0 && due) {
     lines.push(
-      `This is a friendly reminder that invoice ${doc.doc_number} for ${balance} was due on ${due} and is now ${late} day${late === 1 ? "" : "s"} overdue.`,
+      `This is a friendly reminder that ${what} was due on ${due} and is now ${late} day${late === 1 ? "" : "s"} overdue.`,
     );
   } else if (due) {
-    lines.push(
-      `This is a friendly reminder that invoice ${doc.doc_number} for ${balance} is due on ${due}.`,
-    );
+    lines.push(`This is a friendly reminder that ${what} is due on ${due}.`);
   } else {
-    lines.push(
-      `This is a friendly reminder that invoice ${doc.doc_number} for ${balance} is awaiting payment.`,
-    );
+    lines.push(`This is a friendly reminder that ${what} is awaiting payment.`);
   }
+  if (instalment) lines.push(`The total balance on the invoice is ${owed}.`);
   if (invoiceUrl) lines.push("", `View and download the invoice: ${invoiceUrl}`);
   const pay = paymentLines(doc);
   if (pay.length) lines.push("", "How to pay:", ...pay.map((l) => `- ${l}`));

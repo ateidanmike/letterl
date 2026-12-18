@@ -26,6 +26,7 @@ import {
   Trash2,
   FileSpreadsheet,
   Truck,
+  Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -71,6 +72,7 @@ const TYPE_ICON: Record<DocType, typeof FileText> = {
   receipt: Receipt,
   quotation: FileSpreadsheet,
   delivery_note: Truck,
+  credit_note: Undo2,
 };
 
 function companyPrefix(companyName?: string | null) {
@@ -223,16 +225,20 @@ function DocumentsPage() {
     const meta = DOC_TYPES.find((t) => t.id === doc_type)!;
     let docNumber = DEFAULT_DOC.doc_number;
     let starterFields = {};
+    // New documents use the currency of the user's latest document (KES for a
+    // first document), instead of the database default of USD.
+    let currency = "KES";
     try {
       docNumber = await nextDocumentNumber(user!.id);
+      const { data: recent } = await supabase
+        .from("business_documents")
+        .select("from_party,currency")
+        .eq("user_id", user!.id)
+        .order("updated_at", { ascending: false })
+        .limit(20);
+      if (recent?.[0]?.currency) currency = recent[0].currency;
       if (starter) {
         // Reuse the KRA PIN and payment details from the user's latest document.
-        const { data: recent } = await supabase
-          .from("business_documents")
-          .select("from_party")
-          .eq("user_id", user!.id)
-          .order("updated_at", { ascending: false })
-          .limit(20);
         const previous = (recent ?? [])
           .map((row) => pickKenyaSellerFields(row.from_party))
           .find((fields) => Object.keys(fields).length > 0);
@@ -255,6 +261,7 @@ function DocumentsPage() {
         doc_type,
         title: `New ${meta.name}`,
         doc_number: docNumber,
+        currency,
         ...starterFields,
       })
       .select("id,title,doc_number")
@@ -557,7 +564,7 @@ function DocumentsPage() {
               </Button>
             ) : null}
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {DOC_TYPES.map((t) => {
               const Icon = TYPE_ICON[t.id];
               return (
