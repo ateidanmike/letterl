@@ -7,13 +7,51 @@ import { LetterheadPreview } from "@/components/letterhead/LetterheadPreview";
 import { exportPdf } from "@/lib/letterhead/pdf-export";
 import { DEFAULT_LETTERHEAD } from "@/lib/letterhead/types";
 import type { Brand, Letterhead } from "@/lib/letterhead/types";
+import { SITE_URL, parseShareToken } from "@/lib/letterhead/share";
 
 export const Route = createFileRoute("/share/$token")({
   component: SharedLetterPage,
-  head: () => ({
-    meta: [{ title: "Shared letter - Zuridoc" }, { name: "robots", content: "noindex, nofollow" }],
-  }),
+  // On the server, look the letter up so the page title and the link preview
+  // (WhatsApp, email, Slack) show the letter's own title. In the browser the
+  // page fetches it itself, so a visit is only counted once.
+  loader: async ({ params }): Promise<LoaderData> => {
+    if (typeof window !== "undefined") return { payload: null };
+    try {
+      const { data, error } = await supabase.rpc("get_shared_letterhead", {
+        _token: parseShareToken(params.token),
+      });
+      return { payload: error ? null : ((data ?? null) as SharedPayload | null) };
+    } catch {
+      return { payload: null };
+    }
+  },
+  head: ({ loaderData, params }) => {
+    const letter = loaderData?.payload?.letter;
+    const company = loaderData?.payload?.brand?.company_name;
+    const title = letter?.title?.trim()
+      ? `${letter.title.trim()} - Zuridoc`
+      : "Shared letter - Zuridoc";
+    const description = company
+      ? `${company} shared this letter with you on Zuridoc.`
+      : "A letter shared with you on Zuridoc.";
+    const url = `${SITE_URL}/share/${params.token}`;
+    return {
+      meta: [
+        { title },
+        { name: "robots", content: "noindex, nofollow" },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        { property: "og:url", content: url },
+        { property: "og:site_name", content: "Zuridoc" },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: description },
+      ],
+    };
+  },
 });
+
+type LoaderData = { payload: SharedPayload | null };
 
 type SharedPayload = {
   error?: "not_found" | "expired";
@@ -30,7 +68,9 @@ type ViewState =
 const PAGE_WIDTH = 794;
 
 function SharedLetterPage() {
-  const { token } = Route.useParams();
+  const { token: tokenParam } = Route.useParams();
+  const token = parseShareToken(tokenParam);
+  const serverPayload = (Route.useLoaderData() as LoaderData | undefined)?.payload ?? null;
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [scale, setScale] = useState(1);
   const [downloading, setDownloading] = useState(false);
@@ -42,7 +82,10 @@ function SharedLetterPage() {
     let cancelled = false;
     setPageUrl(window.location.href);
     (async () => {
-      const { data, error } = await supabase.rpc("get_shared_letterhead", { _token: token });
+      // Use what the server already fetched; otherwise ask for it now.
+      const { data, error } = serverPayload
+        ? { data: serverPayload, error: null }
+        : await supabase.rpc("get_shared_letterhead", { _token: token });
       if (cancelled) return;
       const payload = (data ?? null) as SharedPayload | null;
 
@@ -96,7 +139,14 @@ function SharedLetterPage() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, serverPayload]);
+
+  // Name the tab after the letter, also when the server couldn't look it up.
+  useEffect(() => {
+    if (view.status === "ready" && view.letter.title?.trim()) {
+      document.title = `${view.letter.title.trim()} - Zuridoc`;
+    }
+  }, [view]);
 
   // Fit the A4 page to the screen width.
   useEffect(() => {

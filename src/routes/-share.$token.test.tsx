@@ -2,7 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { forwardRef, type ComponentType, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { rpc, getPublicUrl, exportPdf, toastError } = vi.hoisted(() => ({
+const { rpc, getPublicUrl, exportPdf, toastError, routeParam, loaderData } = vi.hoisted(() => ({
+  routeParam: { value: "tok123" },
+  loaderData: { value: undefined as unknown },
   rpc: vi.fn(),
   getPublicUrl: vi.fn(),
   exportPdf: vi.fn(),
@@ -12,7 +14,8 @@ const { rpc, getPublicUrl, exportPdf, toastError } = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: Record<string, unknown>) => ({
     ...options,
-    useParams: () => ({ token: "tok123" }),
+    useParams: () => ({ token: routeParam.value }),
+    useLoaderData: () => loaderData.value,
   }),
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
@@ -56,6 +59,8 @@ const payload = {
 };
 
 beforeEach(() => {
+  routeParam.value = "tok123";
+  loaderData.value = undefined;
   rpc.mockReset().mockResolvedValue({ data: payload, error: null });
   getPublicUrl.mockReset().mockReturnValue({ data: { publicUrl: "https://cdn/u1/logo.png" } });
   exportPdf.mockReset().mockResolvedValue(undefined);
@@ -146,5 +151,55 @@ describe("shared letter page", () => {
     expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
     expect(screen.queryByTestId("preview")).toBeNull();
     expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+  });
+
+  it("reads the token from the end of a link that carries the title", async () => {
+    routeParam.value = "offer-letter-jane-tok123";
+    render(<Page />);
+    await screen.findByTestId("preview");
+    expect(rpc).toHaveBeenCalledWith("get_shared_letterhead", { _token: "tok123" });
+  });
+
+  it("uses the letter the server already looked up instead of fetching again", async () => {
+    loaderData.value = { payload };
+    render(<Page />);
+    const preview = await screen.findByTestId("preview");
+    expect(preview.textContent).toBe("Hello Jane");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("names the browser tab after the letter", async () => {
+    render(<Page />);
+    await screen.findByTestId("preview");
+    expect(document.title).toBe("Offer letter - Zuridoc");
+  });
+});
+
+describe("shared letter link preview", () => {
+  const head = (
+    Route as unknown as {
+      head: (ctx: { loaderData?: unknown; params: { token: string } }) => {
+        meta: Array<Record<string, string>>;
+      };
+    }
+  ).head;
+
+  it("shows the letter title and sender in link previews", () => {
+    const { meta } = head({ loaderData: { payload }, params: { token: "offer-letter-tok123" } });
+    expect(meta).toContainEqual({ title: "Offer letter - Zuridoc" });
+    expect(meta).toContainEqual({ property: "og:title", content: "Offer letter - Zuridoc" });
+    expect(meta).toContainEqual({
+      property: "og:description",
+      content: "Acme Ltd shared this letter with you on Zuridoc.",
+    });
+    expect(meta).toContainEqual({
+      property: "og:url",
+      content: "https://www.zuridoc.com/share/offer-letter-tok123",
+    });
+  });
+
+  it("falls back to a generic title when the letter can't be looked up", () => {
+    const { meta } = head({ loaderData: { payload: null }, params: { token: "tok123" } });
+    expect(meta).toContainEqual({ title: "Shared letter - Zuridoc" });
   });
 });
