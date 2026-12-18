@@ -218,7 +218,33 @@ function InvoicingPage() {
     () => Array.from(new Set(invoices.map((i) => i.currency))).sort(),
     [invoices],
   );
-  const activeCurrency = currency ?? mainCurrency(invoices);
+  const currencyKey = user ? `zuridoc:invoicing-currency:${user.id}` : null;
+  const savedCurrency = useMemo(() => {
+    if (!currencyKey) return null;
+    try {
+      return window.localStorage.getItem(currencyKey);
+    } catch {
+      return null;
+    }
+  }, [currencyKey]);
+  const pickCurrency = (value: string) => {
+    setCurrency(value);
+    try {
+      if (currencyKey) window.localStorage.setItem(currencyKey, value);
+    } catch {
+      // Storage unavailable; the choice still applies until the page is left.
+    }
+  };
+  // The user's own choice wins; otherwise the currency most of their sent
+  // invoices use (drafts left at the old USD default don't count).
+  const activeCurrency =
+    currency ??
+    (savedCurrency && currencies.includes(savedCurrency) ? savedCurrency : null) ??
+    mainCurrency(
+      invoices.filter((i) => i.status !== "draft").length
+        ? invoices.filter((i) => i.status !== "draft")
+        : invoices,
+    );
   const summary = useMemo(
     () => summarize(invoices, activeCurrency, today),
     [invoices, activeCurrency, today],
@@ -364,7 +390,7 @@ function InvoicingPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             {currencies.length > 1 && (
-              <Select value={activeCurrency} onValueChange={setCurrency}>
+              <Select value={activeCurrency} onValueChange={pickCurrency}>
                 <SelectTrigger className="h-10 w-28" aria-label="Currency">
                   <SelectValue />
                 </SelectTrigger>
