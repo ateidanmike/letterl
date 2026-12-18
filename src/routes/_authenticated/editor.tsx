@@ -232,7 +232,7 @@ function Editor() {
         const live = (shares ?? []).find(
           (share) => !share.expires_at || new Date(share.expires_at).getTime() > Date.now(),
         );
-        setShareLink(live ? shareUrl(live.token) : null);
+        setShareLink(live ? shareUrl(live.token, next.title) : null);
       }
 
       // The snapshot is the letter as stored, so a saved letter that picks up
@@ -430,6 +430,7 @@ function Editor() {
       const url = await createShareLink({
         letterheadId: id,
         userId: user.id,
+        title: letterRef.current.title,
         expiresAt: shareExpiry ? new Date(shareExpiry).toISOString() : null,
         allowDownload: shareAllowDl,
       });

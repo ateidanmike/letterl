@@ -7,7 +7,7 @@ const { insert, from } = vi.hoisted(() => {
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from } }));
 
-import { createShareLink, shareUrl } from "./share";
+import { createShareLink, parseShareToken, shareUrl, titleSlug } from "./share";
 
 const opts = { letterheadId: "letter-1", userId: "user-1", allowDownload: true };
 
@@ -17,8 +17,30 @@ beforeEach(() => {
 });
 
 describe("shareUrl", () => {
-  it("points at the public share route on the current origin", () => {
+  it("points at the public share route on the current origin when developing locally", () => {
+    expect(window.location.hostname).toBe("localhost");
     expect(shareUrl("abc")).toBe(`${window.location.origin}/share/abc`);
+  });
+
+  it("puts the letter's title in front of the token", () => {
+    expect(shareUrl("abc", "Offer Letter – Jane Wanjikũ")).toBe(
+      `${window.location.origin}/share/offer-letter-jane-wanjiku-abc`,
+    );
+  });
+});
+
+describe("titleSlug", () => {
+  it("keeps it short and URL-safe", () => {
+    expect(titleSlug("  ***  ")).toBe("");
+    expect(titleSlug("A".repeat(80)).length).toBeLessThanOrEqual(60);
+    expect(titleSlug("Invoice #12 / Dec")).toBe("invoice-12-dec");
+  });
+});
+
+describe("parseShareToken", () => {
+  it("reads both old and titled links", () => {
+    expect(parseShareToken("340l2866355d4y5h196e")).toBe("340l2866355d4y5h196e");
+    expect(parseShareToken("offer-letter-340l2866355d4y5h196e")).toBe("340l2866355d4y5h196e");
   });
 });
 
