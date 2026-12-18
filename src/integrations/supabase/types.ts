@@ -83,9 +83,13 @@ export type Database = {
           id: string
           issue_date: string | null
           items: Json
+          last_reminder_at: string | null
           notes: string
+          payments: Json
           primary_color: string
           qr_text: string
+          sent_at: string | null
+          share_token: string | null
           signature_data: string | null
           signature_name: string
           signature_title: string
@@ -114,9 +118,13 @@ export type Database = {
           id?: string
           issue_date?: string | null
           items?: Json
+          last_reminder_at?: string | null
           notes?: string
+          payments?: Json
           primary_color?: string
           qr_text?: string
+          sent_at?: string | null
+          share_token?: string | null
           signature_data?: string | null
           signature_name?: string
           signature_title?: string
@@ -145,9 +153,13 @@ export type Database = {
           id?: string
           issue_date?: string | null
           items?: Json
+          last_reminder_at?: string | null
           notes?: string
+          payments?: Json
           primary_color?: string
           qr_text?: string
+          sent_at?: string | null
+          share_token?: string | null
           signature_data?: string | null
           signature_name?: string
           signature_title?: string
@@ -338,6 +350,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_shared_invoice: { Args: { _token: string }; Returns: Json }
       get_shared_letterhead: { Args: { _token: string }; Returns: Json }
     }
     Enums: {
