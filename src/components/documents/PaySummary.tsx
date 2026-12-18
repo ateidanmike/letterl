@@ -7,7 +7,13 @@ import {
   amountPaid,
   balanceDue,
   collectionStatus,
+  currentDueDate,
   daysOverdue,
+  dueNow,
+  instalmentStates,
+  totalCredited,
+  type Credit,
+  type Instalment,
   type Payment,
 } from "@/lib/documents/invoicing";
 
@@ -17,7 +23,7 @@ export function PaySummary({
   company,
   today,
 }: {
-  doc: BusinessDoc & { payments: Payment[] };
+  doc: BusinessDoc & { payments: Payment[]; instalments?: Instalment[]; credits?: Credit[] };
   company: string;
   today?: string;
 }) {
@@ -26,6 +32,10 @@ export function PaySummary({
   const paid = amountPaid(doc);
   const total = calcTotals(doc).total;
   const late = daysOverdue(doc, today);
+  const plan = instalmentStates(doc);
+  const credited = totalCredited(doc);
+  const nowDue = dueNow(doc);
+  const dueDate = currentDueDate(doc);
   const fmt = (n: number) => formatMoney(n, doc.currency);
   const p = doc.from_party;
   const account = p.mpesa_account?.trim() || doc.doc_number;
@@ -53,22 +63,48 @@ export function PaySummary({
         {status === "open" ? "Awaiting payment" : COLLECTION_STATUS_LABEL[status]}
       </span>
       <div className="mt-4 text-sm font-bold text-[#011B43]/70">
-        {status === "paid" ? "Amount paid" : "Amount due"}
+        {status === "paid" ? "Paid in full" : plan.length ? "Next instalment" : "Amount due"}
       </div>
       <div className="text-4xl font-extrabold tabular-nums">
-        {fmt(status === "paid" ? total : balance)}
+        {fmt(status === "paid" ? total - credited : plan.length ? nowDue : balance)}
       </div>
-      {doc.due_date && status !== "paid" && (
+      {dueDate && status !== "paid" && (
         <p className={`mt-1 text-sm font-bold ${late > 0 ? "text-[#b91c1c]" : ""}`}>
           {late > 0
-            ? `Was due ${formatDocDate(doc.due_date, doc)} (${late} day${late === 1 ? "" : "s"} ago)`
-            : `Due ${formatDocDate(doc.due_date, doc)}`}
+            ? `Was due ${formatDocDate(dueDate, doc)} (${late} day${late === 1 ? "" : "s"} ago)`
+            : `Due ${formatDocDate(dueDate, doc)}`}
         </p>
+      )}
+      {status !== "paid" && plan.length > 0 && (
+        <p className="mt-1 text-sm">Total balance {fmt(balance)}</p>
       )}
       {paid > 0 && status !== "paid" && (
         <p className="mt-1 text-sm">
           {fmt(paid)} of {fmt(total)} already paid
         </p>
+      )}
+      {credited > 0 && <p className="mt-1 text-sm">{fmt(credited)} credited</p>}
+
+      {plan.length > 0 && (
+        <div className="mt-6 border-t-2 border-[#011B43] pt-4">
+          <h2 className="text-sm font-extrabold uppercase tracking-wide">Payment plan</h2>
+          <ol className="mt-2 grid gap-1 text-sm">
+            {plan.map((inst, i) => (
+              <li key={inst.id} className="flex justify-between gap-2">
+                <span>
+                  {i + 1}. {formatDocDate(inst.due_date, doc)}
+                </span>
+                <span className="tabular-nums">
+                  {inst.remaining === 0 ? (
+                    <span className="font-bold text-[#15803d]">Paid</span>
+                  ) : (
+                    <span className="font-bold">{fmt(inst.remaining)}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
       )}
 
       {status !== "paid" && (payRows.length > 0 || p.bank_details?.trim()) && (
@@ -103,7 +139,8 @@ export function PaySummary({
           )}
           {payRows.length > 0 && (
             <p className="mt-3 text-xs text-[#011B43]/70">
-              Pay {fmt(balance)} and keep your M-Pesa confirmation message as proof of payment.
+              Pay {fmt(plan.length ? nowDue : balance)} and keep your M-Pesa confirmation message as
+              proof of payment.
             </p>
           )}
         </div>

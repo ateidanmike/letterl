@@ -142,3 +142,21 @@ describe("reminders", () => {
     expect(whatsappNumber("712345678")).toBe("254712345678");
   });
 });
+
+describe("export", async () => {
+  const { invoicesCsv, transactionsCsv } = await import("./invoicing-export");
+  it("writes invoices and transactions as CSV Excel can open", () => {
+    const doc = invoice({
+      to_party: { ...DEFAULT_DOC.to_party, name: 'Mama "Mboga", Ltd', email: "=cmd" },
+      payments: [pay(4000, "2026-12-10"), { ...pay(1000, "2026-12-12"), kind: "refund" }],
+    });
+    const csv = invoicesCsv([doc], TODAY);
+    expect(csv.startsWith("\uFEFFInvoice number,")).toBe(true);
+    expect(csv).toContain('"Mama ""Mboga"", Ltd"');
+    expect(csv).toContain("'=cmd");
+    expect(csv).toContain(",10000.00,0.00,4000.00,1000.00,7000.00,Part paid");
+    const tx = transactionsCsv([doc]);
+    expect(tx).toContain("2026-12-12,Refund,INV-1");
+    expect(tx).toContain(",-1000.00");
+  });
+});

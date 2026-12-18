@@ -26,6 +26,7 @@ import {
   Trash2,
   FileSpreadsheet,
   Truck,
+  Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -71,6 +72,7 @@ const TYPE_ICON: Record<DocType, typeof FileText> = {
   receipt: Receipt,
   quotation: FileSpreadsheet,
   delivery_note: Truck,
+  credit_note: Undo2,
 };
 
 function companyPrefix(companyName?: string | null) {
@@ -557,7 +559,7 @@ function DocumentsPage() {
               </Button>
             ) : null}
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {DOC_TYPES.map((t) => {
               const Icon = TYPE_ICON[t.id];
               return (

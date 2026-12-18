@@ -7,7 +7,14 @@ import { DocumentPreview } from "@/components/documents/DocumentPreview";
 import { exportPdf } from "@/lib/letterhead/pdf-export";
 import { normalizeDocument } from "@/lib/documents/normalize";
 import type { BusinessDoc } from "@/lib/documents/types";
-import { parsePayments, type Payment } from "@/lib/documents/invoicing";
+import {
+  parseCredits,
+  parseInstalments,
+  parsePayments,
+  type Credit,
+  type Instalment,
+  type Payment,
+} from "@/lib/documents/invoicing";
 import { PaySummary } from "@/components/documents/PaySummary";
 
 export const Route = createFileRoute("/invoice/$token")({
@@ -26,7 +33,11 @@ type SharedInvoicePayload = {
 type ViewState =
   | { status: "loading" }
   | { status: "error"; title: string; message: string }
-  | { status: "ready"; doc: BusinessDoc & { payments: Payment[] }; company: string };
+  | {
+      status: "ready";
+      doc: BusinessDoc & { payments: Payment[]; instalments: Instalment[]; credits: Credit[] };
+      company: string;
+    };
 
 const PAGE_WIDTH = 794;
 const A4_HEIGHT = 1123;
@@ -67,7 +78,13 @@ function ClientInvoicePage() {
       const doc = normalizeDocument(payload.document);
       setView({
         status: "ready",
-        doc: { ...doc, logo_url: logoUrl, payments: parsePayments(payload.document.payments) },
+        doc: {
+          ...doc,
+          logo_url: logoUrl,
+          payments: parsePayments(payload.document.payments),
+          instalments: parseInstalments(payload.document.instalments),
+          credits: parseCredits(payload.document.credits),
+        },
         company: payload.brand?.company_name || doc.from_party.name || "",
       });
     })();
